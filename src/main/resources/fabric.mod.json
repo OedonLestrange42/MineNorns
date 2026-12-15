@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "minenorns",
+  "version": "${version}",
+  "name": "MineNorns",
+  "description": "Create living characters, plan their days and send them on conditional excursions.",
+  "license": "MIT",
+  "authors": ["MineNorns contributors"],
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.minenorns.MineNorns"],
+    "client": ["dev.minenorns.client.MineNornsClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.3",
+    "java": ">=25",
+    "fabric-api": ">=0.169.0"
+  }
+}

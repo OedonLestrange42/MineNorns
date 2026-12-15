@@ -1,0 +1,82 @@
+package dev.minenorns.model;
+
+import java.util.List;
+
+/** Common vocabulary and structural rules for both the visual editor and the server. */
+public final class Scripts {
+    public static final int MAX_NODES = 24;
+    public static final int MAX_DEPTH = 5;
+    public static final List<String> KINDS = List.of("selector", "sequence",
+            "nearby", "rain", "after", "before", "walk", "home", "wait", "say", "wander", "routine");
+
+    private Scripts() {}
+
+    public static boolean branch(String kind) {
+        return "selector".equals(kind) || "sequence".equals(kind);
+    }
+
+    public static int min(String kind) {
+        return switch (kind) {
+            case "nearby", "wait", "wander", "say" -> 1;
+            default -> 0;
+        };
+    }
+
+    public static int max(String kind) {
+        return switch (kind) {
+            case "nearby" -> 128;
+            case "after", "before" -> 23_999;
+            case "wait", "wander" -> 24_000;
+            case "say" -> 16;
+            default -> 0;
+        };
+    }
+
+    public static ScriptNode create(String kind, int depth, Point here) {
+        int value = switch (kind) {
+            case "nearby" -> 8;
+            case "after", "before" -> 12_000;
+            case "wait", "wander" -> 200;
+            case "say" -> 1;
+            default -> 0;
+        };
+        return new ScriptNode(kind, depth, value, "walk".equals(kind) ? here : null);
+    }
+
+    public static List<ScriptNode> example(Point here) {
+        return List.of(create("selector", 0, here), create("sequence", 1, here),
+                create("nearby", 2, here), create("say", 2, here), create("wait", 2, here),
+                create("routine", 1, here));
+    }
+
+    /** Exclusive end of a contiguous subtree. No pointers or edges can reference other NPCs. */
+    public static int end(List<ScriptNode> tree, int index) {
+        int depth = tree.get(index).depth();
+        int cursor = index + 1;
+        while (cursor < tree.size() && tree.get(cursor).depth() > depth) cursor++;
+        return cursor;
+    }
+
+    public static String validate(List<ScriptNode> tree) {
+        final String invalid = "minenorns.msg.tree";
+        if (tree.size() > MAX_NODES) return invalid;
+        for (int i = 0; i < tree.size(); i++) {
+            ScriptNode node = tree.get(i);
+            String kind = node.kind();
+            int depth = node.depth();
+            if (kind == null || !KINDS.contains(kind) || depth < 0 || depth > MAX_DEPTH
+                    || node.value() < min(kind) || node.value() > max(kind)
+                    || kind.equals("walk") != (node.point() != null)) return invalid;
+            if (i == 0) {
+                if (depth != 0 || !branch(kind)) return invalid;
+            } else {
+                ScriptNode previous = tree.get(i - 1);
+                if (depth == 0 || depth > previous.depth() + 1
+                        || depth > previous.depth() && !branch(previous.kind())) return invalid;
+            }
+            if (branch(kind) && (i + 1 == tree.size() || tree.get(i + 1).depth() <= depth))
+                return "minenorns.msg.emptyBranch";
+        }
+        return "";
+    }
+}
