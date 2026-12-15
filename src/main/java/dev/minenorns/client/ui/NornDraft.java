@@ -65,6 +65,7 @@ final class NornDraft {
     String tick, radius, stay;
     final List<Waypoint> route = new ArrayList<>();
     final List<String> dialogue;
+    String backstory;
     final TreeDraft tree;
 
     NornDraft(Norn norn) {
@@ -78,6 +79,7 @@ final class NornDraft {
         tolerance = Integer.toString(norn.tolerance());
         norn.route().forEach(stop -> route.add(new Waypoint(stop.tick(), stop.point())));
         dialogue = new ArrayList<>(norn.dialogue());
+        backstory = norn.backstory();
         tree = new TreeDraft(norn.tree());
         Excursion event = norn.event();
         enabled = event.enabled();
@@ -121,7 +123,7 @@ final class NornDraft {
                 destination.parse(Tab.EVENT, 0),
                 number(stay, 0, 24000, Tab.EVENT, 0, "stay"));
         return new Norn(id, name.strip(), skin.strip(), gender.strip(), spawn, determined, drift,
-                stops, dialogue.stream().map(String::strip).toList(), alive, event, tree.build());
+                stops, dialogue.stream().map(String::strip).toList(), alive, event, tree.build(), backstory.strip());
     }
 
     static int number(String text, int min, int max, Tab tab, int row, String key) throws Invalid {

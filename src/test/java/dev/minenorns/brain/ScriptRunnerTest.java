@@ -177,4 +177,74 @@ final class ScriptRunnerTest {
         assertEquals(0, b.tick(npc, HOME, 1050, 50, 1, false).line());
         assertEquals(1, new Brain().tick(npc, HOME, 1050, 50, 1, false).line());
     }
+
+    @Test
+    void choosePendingResumesAndFallsBack() {
+        Norn npc = actor(false, List.of(
+                new ScriptNode("choose", 0, 0, null, "What should you do?"),
+                node("sequence", 1), node("rain", 2), node("home", 2),
+                node("walk", 1)));
+        AtomicInteger calls = new AtomicInteger();
+        var pending = new Brain();
+        Oracle waitOracle = (k, q, o) -> {
+            calls.incrementAndGet();
+            return null;
+        };
+        assertEquals(IDLE, pending.tick(npc, HOME, 1000, 0, 1, false, () -> true, waitOracle, null).action());
+        assertEquals(0, pending.state().activeNode());
+        assertEquals(IDLE, pending.tick(npc, HOME, 1020, 20, 1, false, () -> true, waitOracle, null).action());
+        // Past 60-tick patience: falls back to selector (first child fails because !raining, second child walk runs).
+        assertEquals(new Brain.Step(WALK, PARK, FREE),
+                pending.tick(npc, HOME, 1060, 60, 1, false, () -> true, waitOracle, null));
+        assertEquals(4, pending.state().activeNode());
+
+        // Decisive oracle picks second child (walk), and subsequent ticks resume without asking again.
+        calls.set(0);
+        var b = new Brain();
+        Oracle pickSecond = (k, q, o) -> {
+            calls.incrementAndGet();
+            return new double[] {0.1, 0.9};
+        };
+        assertEquals(new Brain.Step(WALK, PARK, FREE),
+                b.tick(npc, HOME, 1000, 0, 1, false, () -> true, pickSecond, null));
+        assertEquals(1, calls.get());
+        assertEquals(4, b.state().activeNode());
+        assertEquals(new Brain.Step(WALK, PARK, FREE),
+                b.tick(npc, new Point(0, 64, 10), 1005, 5, 1, false, () -> true, pickSecond, null));
+        assertEquals(1, calls.get());
+
+        // UNAVAILABLE falls back to selector over children.
+        var fallback = new Brain();
+        assertEquals(new Brain.Step(WALK, PARK, FREE),
+                fallback.tick(npc, HOME, 1000, 0, 1, false, () -> true, Oracle.NONE, null));
+    }
+
+    @Test
+    void senseAndReplyUseOracleAndThresholds() {
+        Norn senseNpc = actor(false, List.of(
+                node("sequence", 0),
+                new ScriptNode("sense", 1, 60, null, "The player seems friendly"),
+                node("walk", 1)));
+        assertEquals(new Brain.Step(WALK, PARK, FREE),
+                new Brain().tick(senseNpc, HOME, 1000, 0, 1, false, () -> true, (k, q, o) -> new double[] {0.8, 0.2}, null));
+        assertEquals(WANDER,
+                new Brain().tick(senseNpc, HOME, 1000, 0, 1, false, () -> true, (k, q, o) -> new double[] {0.3, 0.7}, null).action());
+        assertEquals(WANDER,
+                new Brain().tick(senseNpc, HOME, 1000, 0, 1, false, () -> true, Oracle.NONE, null).action());
+
+        Norn replyNpc = actor(false, List.of(node("sequence", 0), node("reply", 1)));
+        assertEquals(2, new Brain().tick(replyNpc, HOME, 1000, 0, 1, false, () -> true,
+                (k, q, o) -> new double[] {0.1, 0.8, 0.1}, null).line());
+        assertEquals(0, new Brain().tick(replyNpc, HOME, 1000, 0, 1, false, () -> true,
+                (k, q, o) -> new double[] {0.1, 0.2, 0.7}, null).line());
+
+        Norn silentNpc = new Norn(new UUID(1, 2), "Vale", "alex", "neutral", HOME, false, 4,
+                List.of(), List.of(), true, EVENT, List.of(node("sequence", 0), node("reply", 1)));
+        AtomicInteger calls = new AtomicInteger();
+        assertEquals(WANDER, new Brain().tick(silentNpc, HOME, 1000, 0, 1, false, () -> true, (k, q, o) -> {
+            calls.incrementAndGet();
+            return new double[] {1.0};
+        }, null).action());
+        assertEquals(0, calls.get());
+    }
 }

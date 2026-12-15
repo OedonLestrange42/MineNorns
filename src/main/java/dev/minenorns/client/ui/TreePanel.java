@@ -105,7 +105,7 @@ final class TreePanel {
 
     private static boolean test(String kind) {
         return switch (kind) {
-            case "nearby", "rain", "after", "before" -> true;
+            case "nearby", "rain", "sense", "after", "before" -> true;
             default -> false;
         };
     }
@@ -124,7 +124,8 @@ final class TreePanel {
         var row = rows.get(index);
         String kind = row.kind();
         int px = nx(index), py = ny(index), size = canvas - (px - x) - 4;
-        var button = ui.new Action(px, py, size, pitch - 3, name(kind), background(kind), () -> {
+        Component label = row.text.isBlank() ? name(kind) : name(kind).copy().append(": " + row.text);
+        var button = ui.new Action(px, py, size, pitch - 3, label, background(kind), () -> {
             if (preview) example(index);
             else {
                 tree.selected = index;
@@ -196,6 +197,7 @@ final class TreePanel {
         String kind = row.kind();
         var type = ui.button(left, y, span, tr("tree.type", name(kind)), background(kind), () -> pick(Operation.TYPE));
         int controls = y + h - 60;
+        int cursorY = y + 21;
         if (row.position != null) {
             var pos = row.position;
             ui.label(left, y + 25, Component.literal("X / Y / Z"), MUTED);
@@ -205,12 +207,20 @@ final class TreePanel {
             ui.input(left, y + 39, col - 3, Component.literal("X"), pos.x, 11, s -> pos.x = s);
             ui.input(left + col, y + 39, col - 3, Component.literal("Y"), pos.y, 11, s -> pos.y = s);
             ui.input(left + 2 * col, y + 39, col - 3, Component.literal("Z"), pos.z, 11, s -> pos.z = s);
+            cursorY = y + 59;
         } else if (Scripts.max(kind) > 0) {
             Component title = tr("tree.value." + kind, Scripts.min(kind), Scripts.max(kind));
             ui.label(left, y + 23, title, MUTED);
             ui.input(left, y + 35, span, title, row.value, 5, s -> row.value = s);
+            cursorY = y + 59;
         }
-        int textTop = row.position != null || Scripts.max(kind) > 0 ? y + 62 : y + 24;
+        if (Scripts.hasText(kind)) {
+            Component textTitle = tr("tree.text." + kind);
+            ui.label(left, cursorY + 3, textTitle, MUTED);
+            ui.input(left, cursorY + 15, span, textTitle, row.text, 120, s -> row.text = s);
+            cursorY += 39;
+        }
+        int textTop = cursorY + 3;
         Component help = tr("tree.help." + kind);
         int space = controls - textTop - 1;
         if (ui.getFont().split(help, span).size() * 10 <= space) {
@@ -257,11 +267,17 @@ final class TreePanel {
         ui.label(x, y + 5, tr("tree.pick." + tree.picking.name().toLowerCase(Locale.ROOT)), MINT);
         ui.button(x + width - 66, y, 66, tr("cancel"), PLAIN, ui::onClose);
         int card = width >= 384 && h >= 166 ? 32 : 18;
-        int col = (width + 4) / 3, row = (h - 24 - card) / 3;
+        int lines = (Scripts.KINDS.size() + 2) / 3;
+        int col = (width + 4) / 3, row = (h - 24 - card) / (lines - 1);
+        if (row < card + 2) {
+            card = 18;
+            row = (h - 24 - card) / (lines - 1);
+        }
+        int cardHeight = card;
         for (int i = 0; i < Scripts.KINDS.size(); i++) {
             String kind = Scripts.KINDS.get(i);
             String glyph = Scripts.branch(kind) ? "+ " : test(kind) ? "? " : "> ";
-            var option = ui.new Action(x + (i % 3) * col, y + 24 + (i / 3) * row, col - 4, card,
+            var option = ui.new Action(x + (i % 3) * col, y + 24 + (i / 3) * row, col - 4, cardHeight,
                     Component.literal(glyph).append(name(kind)), background(kind), () -> {
                         if (tree.picking == Operation.TYPE && kind.equals(tree.current().kind())) {
                             ui.onClose();
@@ -274,7 +290,7 @@ final class TreePanel {
                     }) {
                 @Override
                 void contents(GuiGraphicsExtractor g) {
-                    if (card == 18) {
+                    if (cardHeight == 18) {
                         super.contents(g);
                         return;
                     }

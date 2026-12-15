@@ -56,6 +56,20 @@ Click a node to edit it. **+ Child** appends inside the selected branch. **+ Sib
 
 A custom tree runs repeatedly. The built-in routine runs when the tree is empty or fails. Put **Routine** last in a Selector to make that fallback visible. Determined corrections and unlocked events take priority over custom behavior. A tree can contain 24 nodes, with five levels below the root.
 
+## Jev: hosts with a mind
+
+MineNorns can connect every Norn to a shared local **Jev** decision server (`jev-server/`), powered by `Jev-Style-Qwen3.5-2B-Decision` (GGUF via `llama.cpp` on Windows/Linux, or MLX on Apple Silicon). Jev never generates unscripted text—it scores your authored options and feelings in a single pass, so characters feel alive while staying bound to their loop.
+
+* **Start the Jev server:** run `powershell -ExecutionPolicy Bypass -File jev-server\setup.ps1` once to download `llama-server` and the Q8_0 GGUF model (~2 GB), then start it before launching Minecraft with `powershell -ExecutionPolicy Bypass -File jev-server\start.ps1`. Check connectivity in-game with `/minenorns jev`.
+* **Config:** `config/minenorns-jev.json` is created on first launch (`enabled`, `url`, `timeoutMs`, `maxInFlight`, `hearingRadius`). When Jev is disabled or offline, every node and interaction falls back to deterministic rules cleanly.
+* **Three Jev tree nodes:**
+  * **Choose (Jev):** picks among its child branches based on the current state, optional question, and custom child option labels; **Whim %** blends occasional spontaneous picks with the top choice. Falls back to Selector order when offline.
+  * **Sense (Jev):** checks a free-text feeling or situation (e.g., `"The player seems friendly"`) against a **Certainty %** threshold. Fails when offline.
+  * **Reply (Jev):** picks the best-fitting line from the NPC’s Dialogue list (or `"Say nothing"`). Fails when offline.
+* **Talking and reactions:** type in normal chat within `hearingRadius` (address an NPC by name, or stand within 6 blocks), **right-click** to converse, or hit a Norn. Add a short **Backstory** in the **Dialogue** tab so Jev knows who the character is.
+* **Inside the loop:** each Norn remembers up to 8 recent events, and **wipes its memory every dawn** (day rollover). Determined Norns stay on their loop: death, drift corrections, and unlocked excursions always override Jev impulses, and a distracted determined Norn snaps back to its route once it strays past half its drift tolerance. Operators can also say `"freeze all motor functions"` or `"bring yourself back online"` nearby.
+* **Language note:** the v1 Jev decision weights are trained on English tasks; keep backstories, node questions, `Sense` feelings, and dialogue lines in English for best results.
+
 ## Skins and world limits
 
 * Cycle through **steve**, **alex**, **ari**, **efe**, **kai**, **makena**, **noor**, **sunny**, and **zuri**, or enter `@Name` for someone currently online. Gender is an independent profile label.

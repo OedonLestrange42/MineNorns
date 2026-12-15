@@ -6,18 +6,22 @@ import java.util.List;
 public final class Scripts {
     public static final int MAX_NODES = 24;
     public static final int MAX_DEPTH = 5;
-    public static final List<String> KINDS = List.of("selector", "sequence",
-            "nearby", "rain", "after", "before", "walk", "home", "wait", "say", "wander", "routine");
+    public static final List<String> KINDS = List.of("selector", "sequence", "choose",
+            "nearby", "rain", "sense", "after", "before", "walk", "home", "wait", "wander", "say", "reply", "routine");
 
     private Scripts() {}
 
     public static boolean branch(String kind) {
-        return "selector".equals(kind) || "sequence".equals(kind);
+        return "selector".equals(kind) || "sequence".equals(kind) || "choose".equals(kind);
+    }
+
+    public static boolean hasText(String kind) {
+        return "selector".equals(kind) || "sequence".equals(kind) || "choose".equals(kind) || "sense".equals(kind);
     }
 
     public static int min(String kind) {
         return switch (kind) {
-            case "nearby", "wait", "wander", "say" -> 1;
+            case "nearby", "wait", "wander", "say", "sense" -> 1;
             default -> 0;
         };
     }
@@ -28,6 +32,8 @@ public final class Scripts {
             case "after", "before" -> 23_999;
             case "wait", "wander" -> 24_000;
             case "say" -> 16;
+            case "choose" -> 100;
+            case "sense" -> 99;
             default -> 0;
         };
     }
@@ -38,9 +44,11 @@ public final class Scripts {
             case "after", "before" -> 12_000;
             case "wait", "wander" -> 200;
             case "say" -> 1;
+            case "choose" -> 25;
+            case "sense" -> 60;
             default -> 0;
         };
-        return new ScriptNode(kind, depth, value, "walk".equals(kind) ? here : null);
+        return new ScriptNode(kind, depth, value, "walk".equals(kind) ? here : null, "");
     }
 
     public static List<ScriptNode> example(Point here) {
@@ -64,9 +72,13 @@ public final class Scripts {
             ScriptNode node = tree.get(i);
             String kind = node.kind();
             int depth = node.depth();
+            String text = node.text();
             if (kind == null || !KINDS.contains(kind) || depth < 0 || depth > MAX_DEPTH
                     || node.value() < min(kind) || node.value() > max(kind)
-                    || kind.equals("walk") != (node.point() != null)) return invalid;
+                    || kind.equals("walk") != (node.point() != null)
+                    || (!hasText(kind) && !text.isEmpty())
+                    || (hasText(kind) && !text.isEmpty() && !Rules.text(text, 120))
+                    || ("sense".equals(kind) && !Rules.text(text, 120))) return invalid;
             if (i == 0) {
                 if (depth != 0 || !branch(kind)) return invalid;
             } else {

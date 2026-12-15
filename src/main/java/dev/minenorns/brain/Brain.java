@@ -14,6 +14,9 @@ import static dev.minenorns.brain.Node.Status.*;
 public final class Brain {
     public enum Action { IDLE, WALK, WANDER, CORRECT }
     public enum Phase { ROUTINE, TO_HOME, OUTBOUND, VISIT, RETURN, FREE, DEAD }
+    public record Impulse(Kind kind, Point target) {
+        public enum Kind { PAUSE, APPROACH, AVOID }
+    }
     /** line is a one-based dialogue index, or zero when there is nothing to say. */
     public record Step(Action action, Point target, Phase phase, int line) {
         public Step(Action action, Point target, Phase phase) {
@@ -48,6 +51,7 @@ public final class Brain {
                     sequence(condition(Frame::offCourse), Frame::correct),
                     sequence(Frame::startOrResume, Frame::reachHome, Frame::headOut, Frame::visit, Frame::rejoin)
             )),
+            Frame::impulse,
             Frame::runScript,
             Frame::routine
     );
@@ -87,7 +91,13 @@ public final class Brain {
      */
     public Step tick(Norn npc, Point position, long dayTime, long gameTime, double nearestPlayerDistance,
                      boolean raining, BooleanSupplier allowExcursion) {
-        Frame frame = new Frame(npc, position, dayTime, gameTime, nearestPlayerDistance, raining, allowExcursion, state);
+        return tick(npc, position, dayTime, gameTime, nearestPlayerDistance, raining, allowExcursion, Oracle.NONE, null);
+    }
+
+    public Step tick(Norn npc, Point position, long dayTime, long gameTime, double nearestPlayerDistance,
+                     boolean raining, BooleanSupplier allowExcursion, Oracle oracle, Impulse impulse) {
+        Frame frame = new Frame(npc, position, dayTime, gameTime, nearestPlayerDistance, raining, allowExcursion,
+                oracle == null ? Oracle.NONE : oracle, impulse, state);
         ROOT.tick(frame);
         state = new State(frame.phase, frame.eventDay, frame.visitUntil, frame.leg, frame.script);
         return new Step(frame.action, frame.target, frame.phase, frame.line);
@@ -111,6 +121,8 @@ public final class Brain {
         final double nearestPlayerDistance;
         final boolean raining;
         final BooleanSupplier allowExcursion;
+        final Oracle oracle;
+        final Impulse pendingImpulse;
         Phase phase;
         long eventDay, visitUntil;
         Leg leg;
@@ -120,7 +132,7 @@ public final class Brain {
         Point target;
 
         Frame(Norn npc, Point position, long dayTime, long now, double nearestPlayerDistance,
-              boolean raining, BooleanSupplier allowExcursion, State state) {
+              boolean raining, BooleanSupplier allowExcursion, Oracle oracle, Impulse impulse, State state) {
             this.npc = npc;
             this.position = position;
             this.scheduled = scheduled(npc, dayTime);
@@ -129,6 +141,8 @@ public final class Brain {
             this.nearestPlayerDistance = nearestPlayerDistance;
             this.raining = raining;
             this.allowExcursion = allowExcursion;
+            this.oracle = oracle;
+            this.pendingImpulse = impulse;
             phase = state.phase();
             eventDay = state.eventDay();
             visitUntil = state.visitUntil();
@@ -215,6 +229,30 @@ public final class Brain {
             if (move(scheduled) == RUNNING) return RUNNING;
             phase = Phase.ROUTINE;
             return SUCCESS;
+        }
+
+        Status impulse() {
+            if (pendingImpulse == null) return FAILURE;
+            if (npc.determined() && straying()) return FAILURE;
+            phase = npc.determined() ? Phase.ROUTINE : Phase.FREE;
+            visitUntil = 0;
+            if (pendingImpulse.kind() == Impulse.Kind.PAUSE || pendingImpulse.target() == null
+                    || position.distance(pendingImpulse.target()) <= 2.0) {
+                action = Action.IDLE;
+                target = position;
+            } else {
+                action = Action.WALK;
+                target = pendingImpulse.target();
+            }
+            if (!npc.determined()) leg = null;
+            return RUNNING;
+        }
+
+        private boolean straying() {
+            double limit = npc.tolerance() / 2.0;
+            return leg == null
+                    ? distanceToLeg(position, npc.home(), scheduled) > limit
+                    : distanceToLeg(position, leg.start(), leg.target()) > limit;
         }
 
         Status runScript() {

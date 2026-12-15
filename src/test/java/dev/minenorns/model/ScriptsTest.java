@@ -1,5 +1,6 @@
 package dev.minenorns.model;
 
+import com.google.gson.Gson;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -43,6 +44,23 @@ class ScriptsTest {
         assertEquals("", Scripts.validate(wide));
         wide.add(HOME);
         invalid(wide);
+    }
+
+    @Test
+    void validatesJevNodesAndLegacyDeserialization() {
+        assertEquals("", Scripts.validate(List.of(
+                new ScriptNode("choose", 0, 25, null, "What next?"),
+                new ScriptNode("sense", 1, 60, null, "Player looks friendly"),
+                HOME)));
+        invalid(List.of(ROOT, new ScriptNode("sense", 1, 60, null, "")));
+        invalid(List.of(ROOT, new ScriptNode("sense", 1, 60, null, "   ")));
+        invalid(List.of(ROOT, new ScriptNode("walk", 1, 0, HERE, "Go there")));
+        invalid(List.of(new ScriptNode("choose", 0, 101, null, ""), HOME));
+
+        ScriptNode legacy = new Gson().fromJson("""
+                {"kind":"wait","depth":1,"value":5}
+                """, ScriptNode.class);
+        assertEquals("", legacy.text());
     }
 
     private static void invalid(List<ScriptNode> nodes) {

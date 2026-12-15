@@ -2,6 +2,8 @@ package dev.minenorns;
 
 import dev.minenorns.api.NornEvents;
 import dev.minenorns.brain.Brain;
+import dev.minenorns.brain.Oracle;
+import dev.minenorns.jev.Mind;
 import dev.minenorns.model.Norn;
 import dev.minenorns.model.Point;
 import net.minecraft.network.chat.Component;
@@ -35,6 +37,7 @@ public final class NornEntity extends PathfinderMob {
     private Norn bound;
     private int nextLine;
     private Point walkingTo;
+    private long lastHurtTick = Long.MIN_VALUE;
 
     public NornEntity(EntityType<? extends NornEntity> type, Level level) {
         super(type, level);
@@ -55,6 +58,14 @@ public final class NornEntity extends PathfinderMob {
     }
 
     public String skin() { return entityData.get(SKIN); }
+    Norn norn() { return bound; }
+    UUID profile() { return profile; }
+
+    boolean allowHurtReaction(long now) {
+        if (now - lastHurtTick < 40) return false;
+        lastHurtTick = now;
+        return true;
+    }
 
     Point point() {
         var pos = blockPosition();
@@ -97,16 +108,23 @@ public final class NornEntity extends PathfinderMob {
         }
         if (bound != row.norn()) bind(row.norn());
         Brain brain = new Brain(row.state());
+        Mind mind = Jev.mind(profile);
+        mind.sync(Math.floorDiv(level.getOverworldClockTime(), Brain.DAY_TICKS));
         double nearest = Double.POSITIVE_INFINITY;
         if (!bound.tree().isEmpty() || bound.event().enabled() && bound.event().radius() > 0) {
             for (ServerPlayer player : level.players()) {
                 if (!player.isSpectator() && player.isAlive()) nearest = Math.min(nearest, distanceToSqr(player));
             }
         }
+        Oracle oracle = (k, q, o) -> mind.ask(k, q, o, level.getGameTime(),
+                () -> Situation.describe(level, this, bound, row.state(), mind), Jev.client());
+        Brain.Impulse impulse = Jev.impulse(level, this, mind);
         Brain.Step step = brain.tick(bound, point(), level.getOverworldClockTime(), level.getGameTime(),
                 Math.sqrt(nearest), level.isRaining(),
-                () -> NornEvents.ALLOW_EXCURSION.invoker().allow(level, this, bound));
+                () -> NornEvents.ALLOW_EXCURSION.invoker().allow(level, this, bound), oracle, impulse);
         if (step.line() > 0 && step.line() <= bound.dialogue().size()) {
+            String lineText = bound.dialogue().get(step.line() - 1);
+            mind.remember(level.getGameTime(), "You said: \"" + lineText + "\"");
             Component speech = dialogue(step.line() - 1);
             for (ServerPlayer player : level.players()) {
                 if (distanceToSqr(player) <= 16 * 16) player.sendSystemMessage(speech);
@@ -163,18 +181,34 @@ public final class NornEntity extends PathfinderMob {
     }
 
     @Override
+    public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
+        boolean hurt = super.hurtServer(level, source, amount);
+        if (hurt && source.getEntity() instanceof ServerPlayer player) {
+            Conversation.hurt(level, this, player);
+        }
+        return hurt;
+    }
+
+    @Override
     protected InteractionResult mobInteract(Player player, InteractionHand hand) {
         if (player instanceof ServerPlayer serverPlayer && bound != null) {
             if (player.isShiftKeyDown()) Editor.open(serverPlayer, profile);
-            else if (!bound.dialogue().isEmpty()) {
-                player.sendSystemMessage(dialogue(nextLine));
-                nextLine = (nextLine + 1) % bound.dialogue().size();
-            } else player.sendOverlayMessage(getName());
+            else Conversation.touch(serverPlayer.level(), this, serverPlayer);
         }
         return InteractionResult.SUCCESS;
     }
 
-    private Component dialogue(int index) {
+    void speakNext(ServerPlayer player) {
+        if (bound == null) return;
+        if (!bound.dialogue().isEmpty()) {
+            player.sendSystemMessage(dialogue(nextLine));
+            nextLine = (nextLine + 1) % bound.dialogue().size();
+        } else {
+            player.sendOverlayMessage(getName());
+        }
+    }
+
+    Component dialogue(int index) {
         return Component.literal("<" + bound.name() + "> " + bound.dialogue().get(index));
     }
 

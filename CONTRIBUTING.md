@@ -7,14 +7,16 @@ Use JDK 25 with the checked-in Gradle wrapper. Run `./gradlew test` during devel
 | Package or class | Responsibility |
 | --- | --- |
 | `dev.minenorns.model` | Immutable profiles and editable settings, node vocabulary, limits and validation |
-| `brain.Node` and `brain.Brain` | Reactive priority tree, schedule, trip state and drift checks |
+| `brain.Node`, `brain.Brain` and `brain.Oracle` | Reactive priority tree, schedule, trip state, drift checks, impulses and Jev oracle hook |
 | `brain.ScriptRunner` | Interpreter for the player's visual tree with a per-NPC cursor and deadlines |
+| `dev.minenorns.jev` | Pure-Java Jev HTTP client, config loader, circuit breaker and per-NPC `Mind` |
+| `Jev`, `Situation` and `Conversation` | Server-thread Minecraft adapters for Jev prompts, chat listening, right-click and hurt reactions |
 | `NornEntity` | Server movement, dialogue, synchronized appearance, death and navigation |
 | `Roster` and `Editor` | Per-dimension saved data, revision checks, safe placement, revival and deletion |
 | `Packets` | Bounded edit and snapshot messages, plus read-only activity updates |
 | `client.ui` and `client.render` | Native dashboard, draft model, visual tree controls and player rendering |
 
-The model and tree algorithms have no Minecraft dependencies. A decision runs every five server ticks. Store per-character runtime data in `Brain.State`, never in a shared node. Keep client classes out of common code. Screen changes must pass server-side validation, including changes sent by older clients.
+The model, `brain.*`, and `dev.minenorns.jev` packages have no Minecraft dependencies—keep `Brain` pure and never block the server thread on HTTP calls. A decision runs every five server ticks. Store per-character runtime data in `Brain.State`, never in a shared node. Keep client classes out of common code. Screen changes must pass server-side validation, including changes sent by older clients.
 
 ## Add a condition from a companion mod
 

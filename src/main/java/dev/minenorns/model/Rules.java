@@ -18,7 +18,8 @@ public final class Rules {
         if (norn == null || norn.id() == null || !text(norn.name(), 40) || !text(norn.gender(), 24)
                 || norn.home() == null || norn.tolerance() < 2 || norn.tolerance() > 128
                 || norn.route().size() > 32 || norn.dialogue().size() > 16
-                || norn.dialogue().stream().anyMatch(line -> !text(line, 200))) return INVALID;
+                || norn.dialogue().stream().anyMatch(line -> !text(line, 200))
+                || (!norn.backstory().isEmpty() && !text(norn.backstory(), 200))) return INVALID;
         String skin = norn.skin();
         if (!text(skin, 128) || !(PRESETS.contains(skin) || PLAYER.matcher(skin).matches()
                 || (TEXTURE.matcher(skin).matches() && !skin.contains("..")
@@ -35,7 +36,7 @@ public final class Rules {
         return Scripts.validate(norn.tree());
     }
 
-    private static boolean text(String value, int limit) {
+    static boolean text(String value, int limit) {
         return value != null && !value.isBlank() && value.length() <= limit
                 && value.codePoints().noneMatch(c -> Character.isISOControl(c) || c == 0xA7
                         || c == 0x2028 || c == 0x2029 || Character.getType(c) == Character.SURROGATE);

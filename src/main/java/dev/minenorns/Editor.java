@@ -22,9 +22,13 @@ final class Editor {
 
     private Editor() {}
 
+    static boolean canEdit(ServerPlayer player) {
+        return player.level().getServer().isSingleplayerOwner(player.nameAndId())
+                || player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
+    }
+
     static boolean allowed(ServerPlayer player) {
-        if (player.level().getServer().isSingleplayerOwner(player.nameAndId())
-                || player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)) return true;
+        if (canEdit(player)) return true;
         player.sendSystemMessage(Component.translatable("minenorns.msg.denied"));
         return false;
     }

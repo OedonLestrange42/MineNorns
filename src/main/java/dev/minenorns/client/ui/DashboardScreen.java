@@ -242,6 +242,8 @@ public final class DashboardScreen extends Screen {
     private void dialogue() {
         int right = x + w, rows = lineRows();
         label(x, y + 5, tr("lines", draft.dialogue.size()), MINT);
+        input(x + 70, y, w - 156, tr("backstory"), draft.backstory, 200, s -> draft.backstory = s)
+                .setTooltip(Tooltip.create(tr("backstory.help")));
         button(right - 78, y, 78, tr("add.line"), PRIMARY, () -> change(() -> {
             page = draft.dialogue.size() / rows;
             draft.dialogue.add("");

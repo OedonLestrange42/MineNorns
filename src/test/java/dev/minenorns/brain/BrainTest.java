@@ -3,6 +3,7 @@ package dev.minenorns.brain;
 import dev.minenorns.model.Excursion;
 import dev.minenorns.model.Norn;
 import dev.minenorns.model.Point;
+import dev.minenorns.model.ScriptNode;
 import dev.minenorns.model.Stop;
 
 import org.junit.jupiter.api.Test;
@@ -165,6 +166,44 @@ public final class BrainTest {
         expect(WALK, LAKE, OUTBOUND, b.tick(noGates, HOME, 0, 0, false, false));
         expect(WALK, HOME, RETURN, b.tick(noGates, LAKE, 300, 300, false, false));
         expect(IDLE, HOME, ROUTINE, b.tick(noGates, HOME, 600, 600, false, false));
+    }
+
+    @Test
+    void impulsesRespectLoopBoundsAndPreserveCursor() {
+        Point target = new Point(10, 64, 10);
+        // Free APPROACH walks to target.
+        Brain free = new Brain();
+        expect(WALK, target, FREE, free.tick(FREE_HOST, HOME, 1000, 0, 1, false,
+                () -> true, Oracle.NONE, new Brain.Impulse(Brain.Impulse.Kind.APPROACH, target)));
+
+        // Determined NPC beyond tolerance/2 (6/2 = 3) ignores impulse and resumes routine.
+        Brain determined = new Brain();
+        expect(WALK, WORK, ROUTINE, determined.tick(DAILY, HOME, 1000, 0, 1, false));
+        expect(WALK, WORK, ROUTINE, determined.tick(DAILY, new Point(10, 64, 4), 1010, 10, 1, false,
+                () -> true, Oracle.NONE, new Brain.Impulse(Brain.Impulse.Kind.APPROACH, target)));
+
+        // offCourse correction beats impulse.
+        expect(CORRECT, WORK, ROUTINE, determined.tick(DAILY, new Point(10, 72, 0), 1020, 20, 1, false,
+                () -> true, Oracle.NONE, new Brain.Impulse(Brain.Impulse.Kind.PAUSE, null)));
+
+        // Active excursion beats impulse.
+        Brain exc = new Brain();
+        expect(WALK, HOME, TO_HOME, exc.tick(HOST, WORK, 5020, 30, 0.0, true,
+                () -> true, Oracle.NONE, new Brain.Impulse(Brain.Impulse.Kind.PAUSE, null)));
+
+        // PAUSE on determined NPC does not change state().leg(), and impulse preserves script cursor.
+        Norn scripted = new Norn(new UUID(0, 2), "Vale", "alex", "neutral", HOME, true, 12,
+                List.of(new Stop(1000, WORK)), List.of("Hi"), true,
+                new Excursion(false, 0, 0, false, LAKE, 100),
+                List.of(new ScriptNode("sequence", 0, 0, null), new ScriptNode("wait", 1, 200, null)));
+        Brain sb = new Brain();
+        expect(IDLE, HOME, ROUTINE, sb.tick(scripted, HOME, 1000, 0, 1, false));
+        equal(1, sb.state().activeNode());
+        Brain.Leg legBefore = sb.state().leg();
+        expect(IDLE, HOME, ROUTINE, sb.tick(scripted, HOME, 1005, 5, 1, false,
+                () -> true, Oracle.NONE, new Brain.Impulse(Brain.Impulse.Kind.PAUSE, null)));
+        equal(legBefore, sb.state().leg());
+        equal(1, sb.state().activeNode());
     }
 
     private static void expect(Brain.Action action, Point target, Brain.Phase phase, Brain.Step actual) {

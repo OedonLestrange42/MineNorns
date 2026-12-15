@@ -16,11 +16,13 @@ final class TreeDraft {
         final ScriptNode node;
         final NornDraft.Coordinates position;
         String value;
+        String text;
 
         Row(ScriptNode node) {
             this.node = node;
             position = node.point() == null ? null : new NornDraft.Coordinates(node.point());
             value = Integer.toString(node.value());
+            text = node.text();
         }
 
         String kind() { return node.kind(); }
@@ -108,10 +110,12 @@ final class TreeDraft {
             Row row = rows.get(i);
             if (Scripts.branch(row.kind()) && (i + 1 == rows.size() || rows.get(i + 1).depth() <= row.depth()))
                 throw new NornDraft.Invalid(NornDraft.Tab.TREE, i, "emptyBranch");
+            if ("sense".equals(row.kind()) && row.text.isBlank())
+                throw new NornDraft.Invalid(NornDraft.Tab.TREE, i, "nodeText");
             int value = NornDraft.number(row.value, Scripts.min(row.kind()), Scripts.max(row.kind()),
                     NornDraft.Tab.TREE, i, "nodeValue");
             Point point = row.position == null ? null : row.position.parse(NornDraft.Tab.TREE, i);
-            result.add(new ScriptNode(row.kind(), row.depth(), value, point));
+            result.add(new ScriptNode(row.kind(), row.depth(), value, point, row.text.strip()));
         }
         return result;
     }
