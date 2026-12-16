@@ -6,6 +6,7 @@ import dev.minenorns.model.Norn;
 import dev.minenorns.model.Point;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -65,10 +66,31 @@ final class Situation {
                 if (i > 0) sb.append(", ");
                 ServerPlayer p = nearby.get(i);
                 long dist = Math.round(entity.distanceTo(p));
-                sb.append(p.getScoreboardName()).append(" (").append(dist).append(" blocks away)");
+                sb.append(p.getScoreboardName()).append(" (").append(dist).append(" blocks away");
+                ItemStack held = p.getMainHandItem();
+                if (!held.isEmpty()) sb.append(", holding ").append(held.getHoverName().getString());
+                sb.append(')');
             }
             sb.append('.');
         }
+
+        List<NornEntity> otherNorns = level.getEntitiesOfClass(NornEntity.class, entity.getBoundingBox().inflate(12),
+                e -> e != entity && e.isAlive() && e.norn() != null);
+        if (!otherNorns.isEmpty()) {
+            otherNorns.sort(Comparator.comparingDouble(entity::distanceToSqr));
+            sb.append("\nOther people here: ");
+            int count = Math.min(4, otherNorns.size());
+            for (int i = 0; i < count; i++) {
+                if (i > 0) sb.append(", ");
+                NornEntity other = otherNorns.get(i);
+                sb.append(other.norn().name()).append(" (").append(Math.round(entity.distanceTo(other))).append(" blocks away)");
+            }
+            sb.append('.');
+        }
+
+        ItemStack own = entity.getMainHandItem();
+        if (!own.isEmpty()) sb.append("\nYou are holding ").append(own.getHoverName().getString()).append('.');
+        if (entity.isPassenger()) sb.append("\nYou are riding a horse.");
 
         List<String> memories = mind.memories();
         if (!memories.isEmpty()) {

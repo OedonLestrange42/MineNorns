@@ -13,11 +13,14 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /** Handles player chat, right-click interaction, and hurt reactions using Jev. */
 final class Conversation {
+    private static final Set<String> CONVERSATIONAL = Set.of("heard", "sense", "reply", "choose");
+
     enum Kind { CHAT, TOUCH, HURT }
 
     private Conversation() {}
@@ -50,7 +53,9 @@ final class Conversation {
         String speaker = sender.getScoreboardName();
         String memoryLine = speaker + " said: \"" + text + "\"";
         for (NornEntity e : nearby) {
-            Jev.mind(e.profile()).remember(now, memoryLine);
+            Mind mind = Jev.mind(e.profile());
+            mind.remember(now, memoryLine);
+            mind.hear(sender.getUUID(), speaker, text, now);
         }
 
         nearby.sort(Comparator.comparingDouble(e -> e.distanceToSqr(sender)));
@@ -62,10 +67,13 @@ final class Conversation {
                         .filter(e -> e.distanceToSqr(sender) <= 36.0)
                         .findFirst()
                         .orElse(null));
-        if (addressee != null) {
-            Jev.mind(addressee.profile()).hear(sender.getUUID(), speaker, text, now);
+        if (addressee != null && !hasConversationalTree(addressee.norn())) {
             converse(level, addressee, sender, Kind.CHAT, text);
         }
+    }
+
+    private static boolean hasConversationalTree(Norn norn) {
+        return norn.tree().stream().anyMatch(n -> CONVERSATIONAL.contains(n.kind()));
     }
 
     static void touch(ServerLevel level, NornEntity entity, ServerPlayer player) {

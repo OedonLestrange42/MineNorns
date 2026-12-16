@@ -247,4 +247,54 @@ final class ScriptRunnerTest {
         }, null).action());
         assertEquals(0, calls.get());
     }
+
+    @Test
+    void physicalActionAndSceneSenseNodesWork() {
+        Norn npc = actor(false, List.of(
+                node("sequence", 0),
+                new ScriptNode("heard", 1, 100, null, "whiskey"),
+                new ScriptNode("player_item", 1, 8, null, "Tin Can"),
+                new ScriptNode("hold", 1, 0, null, "minecraft:honey_bottle|Rye Whiskey"),
+                new ScriptNode("drop", 1, 0, null, "minecraft:iron_nugget|Tin Can"),
+                new ScriptNode("emote", 1, 20, null, "crouch"),
+                new ScriptNode("emote", 1, 40, null, "approach"),
+                new ScriptNode("mount", 1, 6, null, ""),
+                new ScriptNode("dismount", 1, 0, null, "")));
+
+        Point playerPos = new Point(5, 64, 0);
+        Sense active = new Sense("Got any Rye whiskey?", 10, playerPos, (r, q) -> q.equals("Tin Can") && r >= 8, false);
+        Sense stale = new Sense("Got any Rye whiskey?", 101, playerPos, (r, q) -> true, false);
+        assertEquals(WANDER, new Brain().tick(npc, HOME, 1000, 0, 1, false, () -> true, Oracle.NONE, null, stale).action());
+
+        Brain b = new Brain();
+        // Tick 0: heard & player_item pass -> hold emits effect at node 3.
+        Brain.Step s0 = b.tick(npc, HOME, 1000, 0, 1, false, () -> true, Oracle.NONE, null, active);
+        assertEquals(new Brain.Effect("hold", "minecraft:honey_bottle|Rye Whiskey", 0), s0.effect());
+        assertEquals(3, b.state().activeNode());
+
+        // Tick 5: hold finishes -> drop emits effect at node 4.
+        Brain.Step s1 = b.tick(npc, HOME, 1005, 5, 1, false, () -> true, Oracle.NONE, null, active);
+        assertEquals(new Brain.Effect("drop", "minecraft:iron_nugget|Tin Can", 0), s1.effect());
+        assertEquals(4, b.state().activeNode());
+
+        // Tick 10: drop finishes -> emote crouch holds for 20 ticks (until 30).
+        Brain.Step s2 = b.tick(npc, HOME, 1010, 10, 1, false, () -> true, Oracle.NONE, null, active);
+        assertEquals(new Brain.Effect("emote", "crouch", 20), s2.effect());
+        assertEquals(5, b.state().activeNode());
+
+        // Tick 30: crouch expires -> approach walks toward playerPos (5, 64, 0).
+        Brain.Step s3 = b.tick(npc, HOME, 1030, 30, 1, false, () -> true, Oracle.NONE, null, active);
+        assertEquals(WALK, s3.action());
+        assertEquals(playerPos, s3.target());
+        assertEquals(new Brain.Effect("emote", "face", 0), s3.effect());
+
+        // Tick 35: arrived near playerPos (distance <= 2.2) -> approach succeeds -> mount emits effect.
+        Brain.Step s4 = b.tick(npc, new Point(4, 64, 0), 1035, 35, 1, false, () -> true, Oracle.NONE, null, active);
+        assertEquals(new Brain.Effect("mount", "", 6), s4.effect());
+
+        // Tick 40: now riding=true -> mount succeeds immediately -> dismount emits effect.
+        Sense riding = new Sense("Got any Rye whiskey?", 50, playerPos, (r, q) -> true, true);
+        Brain.Step s5 = b.tick(npc, new Point(4, 64, 0), 1040, 40, 1, false, () -> true, Oracle.NONE, null, riding);
+        assertEquals(new Brain.Effect("dismount", "", 0), s5.effect());
+    }
 }

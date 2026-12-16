@@ -58,6 +58,7 @@ public final class Mind {
 
     public void hear(UUID speakerUuid, String speakerName, String text, long now) {
         heard = new Heard(speakerUuid, speakerName, text, now);
+        cache.clear();
     }
 
     public Heard heard(long now) {

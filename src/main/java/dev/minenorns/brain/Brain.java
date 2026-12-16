@@ -17,10 +17,15 @@ public final class Brain {
     public record Impulse(Kind kind, Point target) {
         public enum Kind { PAUSE, APPROACH, AVOID }
     }
+    public record Effect(String kind, String arg, int value) {}
     /** line is a one-based dialogue index, or zero when there is nothing to say. */
-    public record Step(Action action, Point target, Phase phase, int line) {
+    public record Step(Action action, Point target, Phase phase, int line, Effect effect) {
         public Step(Action action, Point target, Phase phase) {
-            this(action, target, phase, 0);
+            this(action, target, phase, 0, null);
+        }
+
+        public Step(Action action, Point target, Phase phase, int line) {
+            this(action, target, phase, line, null);
         }
     }
 
@@ -96,11 +101,17 @@ public final class Brain {
 
     public Step tick(Norn npc, Point position, long dayTime, long gameTime, double nearestPlayerDistance,
                      boolean raining, BooleanSupplier allowExcursion, Oracle oracle, Impulse impulse) {
+        return tick(npc, position, dayTime, gameTime, nearestPlayerDistance, raining, allowExcursion,
+                oracle, impulse, Sense.NONE);
+    }
+
+    public Step tick(Norn npc, Point position, long dayTime, long gameTime, double nearestPlayerDistance,
+                     boolean raining, BooleanSupplier allowExcursion, Oracle oracle, Impulse impulse, Sense sense) {
         Frame frame = new Frame(npc, position, dayTime, gameTime, nearestPlayerDistance, raining, allowExcursion,
-                oracle == null ? Oracle.NONE : oracle, impulse, state);
+                oracle == null ? Oracle.NONE : oracle, impulse, sense == null ? Sense.NONE : sense, state);
         ROOT.tick(frame);
         state = new State(frame.phase, frame.eventDay, frame.visitUntil, frame.leg, frame.script);
-        return new Step(frame.action, frame.target, frame.phase, frame.line);
+        return new Step(frame.action, frame.target, frame.phase, frame.line, frame.effect);
     }
 
     /** Stops are sorted by departure tick. Dawn starts a fresh route at home. */
@@ -123,16 +134,18 @@ public final class Brain {
         final BooleanSupplier allowExcursion;
         final Oracle oracle;
         final Impulse pendingImpulse;
+        final Sense sense;
         Phase phase;
         long eventDay, visitUntil;
         Leg leg;
         ScriptState script;
         int line;
+        Effect effect;
         Action action;
         Point target;
 
         Frame(Norn npc, Point position, long dayTime, long now, double nearestPlayerDistance,
-              boolean raining, BooleanSupplier allowExcursion, Oracle oracle, Impulse impulse, State state) {
+              boolean raining, BooleanSupplier allowExcursion, Oracle oracle, Impulse impulse, Sense sense, State state) {
             this.npc = npc;
             this.position = position;
             this.scheduled = scheduled(npc, dayTime);
@@ -143,6 +156,7 @@ public final class Brain {
             this.allowExcursion = allowExcursion;
             this.oracle = oracle;
             this.pendingImpulse = impulse;
+            this.sense = sense;
             phase = state.phase();
             eventDay = state.eventDay();
             visitUntil = state.visitUntil();
@@ -164,12 +178,13 @@ public final class Brain {
             // Validate the old leg BEFORE accepting a new route stop or event.
             // A schedule transition must not legitimize an unrelated displacement.
             int tolerance = npc.tolerance();
+            double arrival = sense.riding() ? 2.2 : ARRIVAL;
             if (leg == null) return distanceToLeg(position, npc.home(), scheduled) > tolerance;
             double remaining = position.distance(leg.target());
-            if (remaining <= ARRIVAL) return false;
+            if (remaining <= arrival) return false;
             if (remaining > leg.bestDistance() + tolerance
                     || distanceToLeg(position, leg.start(), leg.target()) > tolerance) return true;
-            return leg.bestDistance() > ARRIVAL && remaining >= leg.bestDistance()
+            return leg.bestDistance() > arrival && remaining >= leg.bestDistance()
                     && now - leg.progressTick() >= STALL_TICKS;
         }
 
@@ -291,8 +306,9 @@ public final class Brain {
 
         Status move(Point goal) {
             target = goal;
+            double arrival = sense.riding() ? 2.2 : ARRIVAL;
             double distance = position.distance(goal);
-            if (distance <= ARRIVAL) {
+            if (distance <= arrival) {
                 action = Action.IDLE;
                 // Collapse the corridor so that drifting back along it isn't legal.
                 if (leg == null || leg.bestDistance() > 0 || !goal.equals(leg.target()))

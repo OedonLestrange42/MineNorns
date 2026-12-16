@@ -110,7 +110,8 @@ final class TreeDraft {
             Row row = rows.get(i);
             if (Scripts.branch(row.kind()) && (i + 1 == rows.size() || rows.get(i + 1).depth() <= row.depth()))
                 throw new NornDraft.Invalid(NornDraft.Tab.TREE, i, "emptyBranch");
-            if ("sense".equals(row.kind()) && row.text.isBlank())
+            if (("sense".equals(row.kind()) || "player_item".equals(row.kind()) || "hold".equals(row.kind())
+                    || "drop".equals(row.kind()) || "emote".equals(row.kind())) && row.text.isBlank())
                 throw new NornDraft.Invalid(NornDraft.Tab.TREE, i, "nodeText");
             int value = NornDraft.number(row.value, Scripts.min(row.kind()), Scripts.max(row.kind()),
                     NornDraft.Tab.TREE, i, "nodeValue");

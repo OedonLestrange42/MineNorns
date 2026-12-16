@@ -7,8 +7,8 @@ Use JDK 25 with the checked-in Gradle wrapper. Run `./gradlew test` during devel
 | Package or class | Responsibility |
 | --- | --- |
 | `dev.minenorns.model` | Immutable profiles and editable settings, node vocabulary, limits and validation |
-| `brain.Node`, `brain.Brain` and `brain.Oracle` | Reactive priority tree, schedule, trip state, drift checks, impulses and Jev oracle hook |
-| `brain.ScriptRunner` | Interpreter for the player's visual tree with a per-NPC cursor and deadlines |
+| `brain.Node`, `brain.Brain`, `brain.Sense` and `brain.Oracle` | Reactive priority tree, schedule, trip state, scene senses, drift checks, impulses and Jev oracle hook |
+| `brain.ScriptRunner` | Interpreter for the player's visual tree with a per-NPC cursor, physical actions and deadlines |
 | `dev.minenorns.jev` | Pure-Java Jev HTTP client, config loader, circuit breaker and per-NPC `Mind` |
 | `Jev`, `Situation` and `Conversation` | Server-thread Minecraft adapters for Jev prompts, chat listening, right-click and hurt reactions |
 | `NornEntity` | Server movement, dialogue, synchronized appearance, death and navigation |

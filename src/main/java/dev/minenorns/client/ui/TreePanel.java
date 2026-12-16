@@ -105,7 +105,7 @@ final class TreePanel {
 
     private static boolean test(String kind) {
         return switch (kind) {
-            case "nearby", "rain", "sense", "after", "before" -> true;
+            case "nearby", "rain", "sense", "heard", "player_item", "after", "before" -> true;
             default -> false;
         };
     }
@@ -267,17 +267,18 @@ final class TreePanel {
         ui.label(x, y + 5, tr("tree.pick." + tree.picking.name().toLowerCase(Locale.ROOT)), MINT);
         ui.button(x + width - 66, y, 66, tr("cancel"), PLAIN, ui::onClose);
         int card = width >= 384 && h >= 166 ? 32 : 18;
-        int lines = (Scripts.KINDS.size() + 2) / 3;
-        int col = (width + 4) / 3, row = (h - 24 - card) / (lines - 1);
+        int cols = 4;
+        int lines = (Scripts.KINDS.size() + cols - 1) / cols;
+        int col = (width + 4) / cols, row = (h - 24 - card) / Math.max(1, lines - 1);
         if (row < card + 2) {
             card = 18;
-            row = (h - 24 - card) / (lines - 1);
+            row = (h - 24 - card) / Math.max(1, lines - 1);
         }
         int cardHeight = card;
         for (int i = 0; i < Scripts.KINDS.size(); i++) {
             String kind = Scripts.KINDS.get(i);
             String glyph = Scripts.branch(kind) ? "+ " : test(kind) ? "? " : "> ";
-            var option = ui.new Action(x + (i % 3) * col, y + 24 + (i / 3) * row, col - 4, cardHeight,
+            var option = ui.new Action(x + (i % cols) * col, y + 24 + (i / cols) * row, col - 4, cardHeight,
                     Component.literal(glyph).append(name(kind)), background(kind), () -> {
                         if (tree.picking == Operation.TYPE && kind.equals(tree.current().kind())) {
                             ui.onClose();

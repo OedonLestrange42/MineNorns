@@ -206,6 +206,14 @@ public final class BrainTest {
         equal(1, sb.state().activeNode());
     }
 
+    @Test
+    void mountedMoveUsesLargerArrivalRadius() {
+        Brain b = new Brain();
+        Sense riding = new Sense("", Long.MAX_VALUE, null, (r, q) -> false, true);
+        Point nearWork = new Point(WORK.x() - 2, WORK.y(), WORK.z());
+        expect(IDLE, WORK, ROUTINE, b.tick(DAILY, nearWork, 1000, 0, 10.0, false, () -> true, Oracle.NONE, null, riding));
+    }
+
     private static void expect(Brain.Action action, Point target, Brain.Phase phase, Brain.Step actual) {
         equal(new Brain.Step(action, target, phase), actual);
     }

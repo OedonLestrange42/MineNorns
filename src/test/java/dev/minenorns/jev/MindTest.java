@@ -83,6 +83,10 @@ final class MindTest {
             assertArrayEquals(new double[] {0.2, 0.8}, cached, 1e-6);
             assertEquals(1, requests.get());
 
+            // Hearing new player speech immediately clears cached decisions.
+            mind.hear(UUID.randomUUID(), "Teddy", "Rye whiskey.", 116);
+            assertNull(mind.ask("choose:0", "Pick?", opts, 117, () -> "state", client));
+
             // Dawn wipe clears cache too.
             mind.sync(1);
             assertNull(mind.ask("choose:0", "Pick?", opts, 120, () -> "state", client));

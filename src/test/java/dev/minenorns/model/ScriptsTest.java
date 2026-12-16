@@ -63,6 +63,27 @@ class ScriptsTest {
         assertEquals("", legacy.text());
     }
 
+    @Test
+    void validatesPhysicalActionAndSceneSenseNodes() {
+        assertEquals(48, Scripts.MAX_NODES);
+        assertEquals("", Scripts.validate(List.of(
+                ROOT,
+                new ScriptNode("heard", 1, 600, null, "whiskey"),
+                new ScriptNode("player_item", 1, 8, null, "Tin Can"),
+                new ScriptNode("hold", 1, 0, null, "minecraft:stick"),
+                new ScriptNode("drop", 1, 0, null, "minecraft:iron_nugget|Tin Can"),
+                new ScriptNode("emote", 1, 20, null, "crouch"),
+                new ScriptNode("mount", 1, 6, null, ""),
+                new ScriptNode("dismount", 1, 0, null, ""))));
+        invalid(List.of(ROOT, new ScriptNode("player_item", 1, 8, null, "")));
+        invalid(List.of(ROOT, new ScriptNode("hold", 1, 0, null, "")));
+        invalid(List.of(ROOT, new ScriptNode("drop", 1, 0, null, "")));
+        invalid(List.of(ROOT, new ScriptNode("emote", 1, 0, null, "")));
+        invalid(List.of(ROOT, new ScriptNode("emote", 1, 0, null, "dance")));
+        invalid(List.of(ROOT, new ScriptNode("mount", 1, 0, null, "")));
+        invalid(List.of(ROOT, new ScriptNode("dismount", 1, 0, null, "horse")));
+    }
+
     private static void invalid(List<ScriptNode> nodes) {
         assertFalse(Scripts.validate(nodes).isEmpty());
     }

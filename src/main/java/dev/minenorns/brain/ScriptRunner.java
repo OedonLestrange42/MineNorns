@@ -3,11 +3,13 @@ package dev.minenorns.brain;
 import dev.minenorns.brain.Brain.Frame;
 import dev.minenorns.brain.Brain.ScriptState;
 import dev.minenorns.brain.Node.Status;
+import dev.minenorns.model.Point;
 import dev.minenorns.model.ScriptNode;
 import dev.minenorns.model.Scripts;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.SplittableRandom;
 
 import static dev.minenorns.brain.Node.Status.*;
@@ -52,6 +54,8 @@ final class ScriptRunner {
             case "nearby" -> check(frame.nearestPlayerDistance <= node.value());
             case "rain" -> check(frame.raining);
             case "sense" -> sense(index, node);
+            case "heard" -> heard(node);
+            case "player_item" -> check(frame.sense.playerHasItem().test((double) node.value(), node.text()));
             case "after" -> check(Math.floorMod(frame.dayTime, Brain.DAY_TICKS) >= node.value());
             case "before" -> check(Math.floorMod(frame.dayTime, Brain.DAY_TICKS) < node.value());
             case "walk", "home" -> {
@@ -61,6 +65,10 @@ final class ScriptRunner {
             case "wait", "wander" -> timed(index, node);
             case "say" -> say(index, node.value());
             case "reply" -> reply(index);
+            case "hold", "drop" -> effectOnce(index, node.kind(), node.text(), 0);
+            case "emote" -> emote(index, node);
+            case "mount" -> frame.sense.riding() ? SUCCESS : effectOnce(index, "mount", "", node.value());
+            case "dismount" -> !frame.sense.riding() ? SUCCESS : effectOnce(index, "dismount", "", 0);
             case "routine" -> {
                 // Delegate just this decision so guards can regain priority on the next tick.
                 frame.routine();
@@ -190,13 +198,52 @@ final class ScriptRunner {
         return best;
     }
 
+    private Status heard(ScriptNode node) {
+        if (frame.sense.lastHeardAge() > node.value() || frame.sense.lastHeard().isEmpty()) return FAILURE;
+        if (node.text().isEmpty()) return SUCCESS;
+        return check(frame.sense.lastHeard().toLowerCase(Locale.ROOT).contains(node.text().toLowerCase(Locale.ROOT)));
+    }
+
+    private Status effectOnce(int index, String kind, String arg, int value) {
+        if (cursor == index && frame.script.until() == 0) return SUCCESS;
+        frame.hold();
+        frame.effect = new Brain.Effect(kind, arg, value);
+        return running(index, 0);
+    }
+
+    private Status emote(int index, ScriptNode node) {
+        String mode = node.text().toLowerCase(Locale.ROOT);
+        if ("approach".equals(mode)) {
+            Point target = frame.sense.nearestPlayerPos();
+            if (target == null) return FAILURE;
+            if (frame.position.distance(target) <= 2.2) {
+                frame.hold();
+                frame.effect = new Brain.Effect("emote", "face", 0);
+                return SUCCESS;
+            }
+            long until = cursor == index ? frame.script.until() : frame.now + (node.value() > 0 ? node.value() : 200);
+            if (frame.now >= until) return SUCCESS;
+            frame.move(target);
+            frame.effect = new Brain.Effect("emote", "face", 0);
+            return running(index, until);
+        }
+        if (node.value() > 0) {
+            long until = cursor == index ? frame.script.until() : frame.now + node.value();
+            if (frame.now >= until) return SUCCESS;
+            frame.hold();
+            frame.effect = new Brain.Effect("emote", mode, node.value());
+            return running(index, until);
+        }
+        return effectOnce(index, "emote", mode, 0);
+    }
+
     private String describe(int childIndex) {
         ScriptNode node = tree.get(childIndex);
-        if ("sense".equals(node.kind())) {
-            String desc = "Only if: " + node.text();
-            return desc.length() <= 160 ? desc : desc.substring(0, 157) + "...";
+        if (Scripts.branch(node.kind()) && !node.text().isBlank()) {
+            String custom = node.text();
+            return custom.length() <= 160 ? custom : custom.substring(0, 157) + "...";
         }
-        String text = node.text().isBlank() ? switch (node.kind()) {
+        String text = switch (node.kind()) {
             case "say" -> {
                 int i = node.value() - 1;
                 yield i >= 0 && i < frame.npc.dialogue().size()
@@ -210,8 +257,17 @@ final class ScriptRunner {
             case "wander" -> "Wander around";
             case "routine" -> "Carry on with my usual routine";
             case "reply" -> "Answer whoever is talking to me";
+            case "hold" -> "empty".equalsIgnoreCase(node.text()) ? "Put away held item" : "Hold " + node.text();
+            case "drop" -> "Toss " + node.text();
+            case "emote" -> "Perform action: " + node.text();
+            case "mount" -> "Mount a nearby horse";
+            case "dismount" -> "Dismount";
             case "nearby" -> "Only if someone is within " + node.value() + " blocks";
             case "rain" -> "Only if it is raining";
+            case "sense" -> "Only if: " + node.text();
+            case "heard" -> node.text().isBlank() ? "Only if someone just spoke"
+                    : "Only if someone mentioned \"" + node.text() + "\"";
+            case "player_item" -> "Only if a nearby player has " + node.text();
             case "after" -> "Only after " + ((node.value() / 1000 + 6) % 24) + " o'clock";
             case "before" -> "Only before " + ((node.value() / 1000 + 6) % 24) + " o'clock";
             case "sequence", "selector", "choose" -> {
@@ -229,7 +285,7 @@ final class ScriptRunner {
                 yield sb.toString();
             }
             default -> node.kind();
-        } : node.text();
+        };
         return text.length() <= 160 ? text : text.substring(0, 157) + "...";
     }
 

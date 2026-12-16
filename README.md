@@ -54,7 +54,9 @@ Click a node to edit it. **+ Child** appends inside the selected branch. **+ Sib
 | Say line | Speak a numbered line to players within 16 blocks. A missing line fails the node. Speech has a 40-tick cooldown. |
 | Routine | Run one decision of the built-in schedule or free wandering, then reconsider the tree. |
 
-A custom tree runs repeatedly. The built-in routine runs when the tree is empty or fails. Put **Routine** last in a Selector to make that fallback visible. Determined corrections and unlocked events take priority over custom behavior. A tree can contain 24 nodes, with five levels below the root.
+A custom tree runs repeatedly. The built-in routine runs when the tree is empty or fails. Put **Routine** last in a Selector to make that fallback visible. Determined corrections and unlocked events take priority over custom behavior. A tree can contain 48 nodes, with five levels below the root.
+
+* **Scene & physical action nodes:** trees can also check **Heard chat** (`heard`) and **Player has item** (`player_item`), equip or toss items with **Hold item** (`hold`) and **Toss item** (`drop`, e.g. `minecraft:iron_nugget|Tin Can`), perform **Emote** (`swing`, `face`, `crouch`, `stand`, `approach`), and **Mount horse** / **Dismount** (`mount` / `dismount`) to ride along roads.
 
 ## Jev: hosts with a mind
 
