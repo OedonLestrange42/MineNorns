@@ -4,6 +4,8 @@ Build a cast of characters in Minecraft Java Edition. Give a shopkeeper a daily 
 
 [简体中文玩家指南](docs/zh_cn.md) · [Contributing and API](CONTRIBUTING.md) · [MIT license](LICENSE)
 
+**[Watch Westworld in Minecraft on YouTube](https://youtu.be/O9JMS9IV6xA)** — See Sweetwater through Teddy’s eyes in a short film made with MineNorns.
+
 ![A greeting tree with a running Wait node](docs/tree.png)
 
 ## Install
