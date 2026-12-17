@@ -1,12 +1,12 @@
 # MineNorns
 
+[![Watch Westworld in Minecraft on YouTube — Dolores in the Sweetwater stable](docs/westworld.jpg)](https://youtu.be/O9JMS9IV6xA)
+
 Build a cast of characters in Minecraft Java Edition. Give a shopkeeper a daily route, teach a guide to greet nearby players, or send someone away from home when it rains. Use the **Tree** tab to connect conditions and actions in the game.
 
 [简体中文玩家指南](docs/zh_cn.md) · [Contributing and API](CONTRIBUTING.md) · [MIT license](LICENSE)
 
 **[Watch Westworld in Minecraft on YouTube](https://youtu.be/O9JMS9IV6xA)** — See Sweetwater through Teddy’s eyes in a short film made with MineNorns.
-
-![A greeting tree with a running Wait node](docs/tree.png)
 
 ## Install
 
@@ -54,6 +54,8 @@ Give a determined character an accessible home. Set **Event on**, **Earliest tic
 Unlocking consumes that day’s trip, even if a correction interrupts it. Saving, reloading and reviving preserve the consumed day. Changing the plan restarts its behavior tree.
 
 ## Build a tree without code
+
+![A greeting tree with a running Wait node](docs/tree.png)
 
 Select **+ New tree** to start with a Sequence. Choose **Walk to**, enter a nearby point, then add **+ Sibling → Wait** for 60 ticks. Add **Go home**, followed by another **Wait** for 100 ticks. Save to watch the character patrol.
 
