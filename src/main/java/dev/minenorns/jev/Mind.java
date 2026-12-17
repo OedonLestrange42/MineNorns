@@ -19,9 +19,13 @@ public final class Mind {
     private static final int MAX_MEMORY_CHARS = 140;
     private static final int HEARD_TTL_TICKS = 600;
     private static final int CACHE_TTL_TICKS = 100;
-    private static final int MAX_PENDING = 2;
+    private static final int MAX_PENDING = 4;
 
-    public record Heard(UUID speakerId, String speakerName, String text, long tick) {}
+    public record Heard(UUID speakerId, String speakerName, String text, long tick, boolean addressed) {
+        public Heard(UUID speakerId, String speakerName, String text, long tick) {
+            this(speakerId, speakerName, text, tick, true);
+        }
+    }
     public record ImpulseSpec(Brain.Impulse.Kind kind, UUID player, Point fixedTarget, long until) {}
     private record Cached(double[] probabilities, long tick) {}
 
@@ -32,6 +36,7 @@ public final class Mind {
     private Heard heard;
     private ImpulseSpec impulse;
     private long speechAfter;
+    private int lastLine = -1;
     private boolean conversing;
 
     public void sync(long day) {
@@ -40,6 +45,8 @@ public final class Mind {
             memory.clear();
             heard = null;
             impulse = null;
+            speechAfter = 0;
+            lastLine = -1;
             cache.clear();
             pending.clear();
         }
@@ -57,8 +64,13 @@ public final class Mind {
     }
 
     public void hear(UUID speakerUuid, String speakerName, String text, long now) {
-        heard = new Heard(speakerUuid, speakerName, text, now);
+        hear(speakerUuid, speakerName, text, now, true);
+    }
+
+    public void hear(UUID speakerUuid, String speakerName, String text, long now, boolean addressed) {
+        heard = new Heard(speakerUuid, speakerName, text, now, addressed);
         cache.clear();
+        pending.clear();
     }
 
     public Heard heard(long now) {
@@ -67,12 +79,24 @@ public final class Mind {
 
     public long speechAfter() { return speechAfter; }
     public void speechAfter(long tick) { speechAfter = tick; }
+    public int lastLine() { return lastLine; }
+    public void spoke(int line, long now) {
+        speechAfter = now + 40;
+        lastLine = line;
+    }
 
     public boolean conversing() { return conversing; }
     public void conversing(boolean value) { conversing = value; }
 
     public ImpulseSpec impulse() { return impulse; }
-    public void setImpulse(ImpulseSpec spec) { impulse = spec; }
+    /** A pause without an interlocutor is an operator freeze, even if a late Jev response arrives. */
+    public void freeze(long until) {
+        impulse = new ImpulseSpec(Brain.Impulse.Kind.PAUSE, null, null, until);
+    }
+    public boolean frozen() {
+        return impulse != null && impulse.kind() == Brain.Impulse.Kind.PAUSE && impulse.player() == null;
+    }
+    public void setImpulse(ImpulseSpec spec) { if (!frozen()) impulse = spec; }
     public void clearImpulse() { impulse = null; }
 
     public double[] ask(String key, String question, List<String> options, long now,

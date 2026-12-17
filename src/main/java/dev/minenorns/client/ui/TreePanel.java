@@ -105,7 +105,7 @@ final class TreePanel {
 
     private static boolean test(String kind) {
         return switch (kind) {
-            case "nearby", "rain", "sense", "heard", "player_item", "after", "before" -> true;
+            case "nearby", "rain", "sense", "heard", "player_item", "cooldown", "after", "before" -> true;
             default -> false;
         };
     }
@@ -267,7 +267,7 @@ final class TreePanel {
         ui.label(x, y + 5, tr("tree.pick." + tree.picking.name().toLowerCase(Locale.ROOT)), MINT);
         ui.button(x + width - 66, y, 66, tr("cancel"), PLAIN, ui::onClose);
         int card = width >= 384 && h >= 166 ? 32 : 18;
-        int cols = 4;
+        int cols = 5;
         int lines = (Scripts.KINDS.size() + cols - 1) / cols;
         int col = (width + 4) / cols, row = (h - 24 - card) / Math.max(1, lines - 1);
         if (row < card + 2) {

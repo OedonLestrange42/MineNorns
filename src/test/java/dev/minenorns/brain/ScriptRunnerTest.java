@@ -297,4 +297,123 @@ final class ScriptRunnerTest {
         Brain.Step s5 = b.tick(npc, new Point(4, 64, 0), 1040, 40, 1, false, () -> true, Oracle.NONE, null, riding);
         assertEquals(new Brain.Effect("dismount", "", 0), s5.effect());
     }
+
+    @Test
+    void priorityListenAndCooldownProvideRpgWaitingAndAutonomousReturn() {
+        Norn npc = new Norn(new UUID(2, 3), "Sheriff", "alex", "male", HOME, false, 16,
+                List.of(),
+                List.of("Opening pitch.", "Still waiting.", "Are you in or out?", "Suit yourself."),
+                true, EVENT,
+                List.of(
+                        new ScriptNode("priority", 0, 0, null, ""),
+                        new ScriptNode("sequence", 1, 0, null, ""),
+                        new ScriptNode("nearby", 2, 8, null, ""),
+                        new ScriptNode("cooldown", 2, 1000, null, "12"),
+                        new ScriptNode("say", 2, 1, null, ""),
+                        new ScriptNode("listen", 2, 300, null, "2,3@10"),
+                        new ScriptNode("sequence", 1, 0, null, ""),
+                        new ScriptNode("walk", 2, 0, WORK, "")
+                ));
+        Brain b = new Brain();
+
+        // No player nearby -> autonomous patrol to WORK.
+        assertEquals(new Brain.Step(WALK, WORK, FREE), b.tick(npc, HOME, 1000, 0, 20.0, false));
+
+        // Player walks close -> priority preempts patrol and says opening pitch.
+        Brain.Step pitch = b.tick(npc, HOME, 1010, 10, 5.0, false);
+        assertEquals(1, pitch.line());
+        assertEquals(IDLE, pitch.action());
+
+        // Next tick enters listen (faces player, no repeat of line 1).
+        Brain.Step wait0 = b.tick(npc, HOME, 1015, 15, 5.0, false);
+        assertEquals(0, wait0.line());
+        assertEquals(new Brain.Effect("emote", "face", 0), wait0.effect());
+
+        // Off-topic speech triggers nudge line 2 after 20-tick grace window and 40-tick speech cooldown (10 + 40 = 50).
+        Sense offTopicBeforeGrace = new Sense("nice weather", 10, WORK, (r, q) -> false, false);
+        assertEquals(0, b.tick(npc, HOME, 1030, 30, 5.0, false, () -> true, Oracle.NONE, null, offTopicBeforeGrace).line());
+        Sense offTopicAfterGrace = new Sense("nice weather", 30, WORK, (r, q) -> false, false);
+        assertEquals(2, b.tick(npc, HOME, 1050, 50, 5.0, false, () -> true, Oracle.NONE, null, offTopicAfterGrace).line());
+        // Same off-topic speech does not re-trigger on subsequent tick.
+        Sense offTopicLater = new Sense("nice weather", 35, WORK, (r, q) -> false, false);
+        assertEquals(0, b.tick(npc, HOME, 1055, 55, 5.0, false, () -> true, Oracle.NONE, null, offTopicLater).line());
+
+        // Scheduled silence nudge emits line 3 at start(15) + 2*(300/3) = 215 (after speechAfter).
+        assertEquals(3, b.tick(npc, HOME, 1215, 215, 5.0, false).line());
+
+        // Timeout at 15 + 300 = 315 -> listen fails, cooldown blocks re-pitch, host returns to patrol.
+        assertEquals(new Brain.Step(WALK, WORK, FREE), b.tick(npc, HOME, 1315, 315, 5.0, false));
+
+        // Player still nearby at 320 -> cooldown keeps host on patrol instead of repeating line 1.
+        assertEquals(new Brain.Step(WALK, WORK, FREE), b.tick(npc, HOME, 1320, 320, 5.0, false));
+
+        // Player walks beyond cooldown reset radius (12) -> cooldown clears; returning re-triggers pitch.
+        assertEquals(new Brain.Step(WALK, WORK, FREE), b.tick(npc, HOME, 1325, 325, 13.0, false));
+        assertEquals(1, b.tick(npc, HOME, 1330, 330, 5.0, false).line());
+
+        // Player walks beyond listen radius (@10) mid-listen -> immediate return to patrol.
+        assertEquals(0, b.tick(npc, HOME, 1335, 335, 5.0, false).line());
+        assertEquals(new Brain.Step(WALK, WORK, FREE), b.tick(npc, HOME, 1340, 340, 10.5, false));
+    }
+
+    @Test
+    void heardMatchesSemanticIntentConsumesUtteranceAndRespectsWordBoundaries() {
+        Norn npc = new Norn(new UUID(3, 4), "Pickett", "alex", "male", HOME, false, 16,
+                List.of(),
+                List.of("Want to hunt Hector?", "Still thinking?", "Suit yourself.", "Good man."),
+                true, EVENT,
+                List.of(
+                        new ScriptNode("priority", 0, 0, null, ""),
+                        new ScriptNode("sequence", 1, 0, null, ""),
+                        new ScriptNode("heard", 2, 400, null, "Not today, sheriff, apologies|no"),
+                        new ScriptNode("say", 2, 3, null, ""),
+                        new ScriptNode("wait", 2, 40, null, ""),
+                        new ScriptNode("sequence", 1, 0, null, ""),
+                        new ScriptNode("nearby", 2, 8, null, ""),
+                        new ScriptNode("cooldown", 2, 1000, null, "12"),
+                        new ScriptNode("say", 2, 1, null, ""),
+                        new ScriptNode("listen", 2, 300, null, "2@10"),
+                        new ScriptNode("sequence", 1, 0, null, ""),
+                        new ScriptNode("walk", 2, 0, WORK, "")
+                ));
+        Brain b = new Brain();
+        assertEquals(1, b.tick(npc, HOME, 1000, 0, 5.0, false).line());
+        assertEquals(0, b.tick(npc, HOME, 1005, 5, 5.0, false).line());
+        assertEquals(9, b.state().activeNode());
+
+        // Word boundary: "I know him" must NOT match short lexical "no"; semantic oracle rejects -> keeps listen cursor.
+        Oracle rejectSemantic = (k, q, o) -> new double[] {0.2, 0.8};
+        Sense knowSpeech = new Sense("I know him", 5, WORK, (r, q) -> false, false);
+        assertEquals(0, b.tick(npc, HOME, 1015, 15, 5.0, false, () -> true, rejectSemantic, null, knowSpeech).line());
+        assertEquals(9, b.state().activeNode());
+
+        // While oracle is thinking (returns null), listen cursor is NOT clobbered.
+        Sense refuseSpeech = new Sense("I will pass, sorry", 0, WORK, (r, q) -> false, false);
+        assertEquals(0, b.tick(npc, HOME, 1020, 20, 5.0, false, () -> true, (k, q, o) -> null, null, refuseSpeech).line());
+        assertEquals(9, b.state().activeNode());
+
+        // Once semantic oracle confirms (>= 0.55), branch 0 triggers line 3 and consumes the utterance.
+        Oracle acceptSemantic = (k, q, o) -> new double[] {0.88, 0.12};
+        assertEquals(3, b.tick(npc, HOME, 1045, 45, 5.0, false, () -> true, acceptSemantic, null,
+                new Sense("I will pass, sorry", 25, WORK, (r, q) -> false, false)).line());
+        assertEquals(3, b.state().activeNode());
+
+        // Next tick advances past say(3) to wait(40) (node 4).
+        assertEquals(0, b.tick(npc, HOME, 1050, 50, 5.0, false, () -> true, acceptSemantic, null,
+                new Sense("I will pass, sorry", 30, WORK, (r, q) -> false, false)).line());
+        assertEquals(4, b.state().activeNode());
+
+        // After branch 0 wait finishes at 50 + 40 = 90, the same consumed utterance cannot re-trigger line 3.
+        b.tick(npc, HOME, 1090, 90, 5.0, false, () -> true, acceptSemantic, null,
+                new Sense("I will pass, sorry", 70, WORK, (r, q) -> false, false));
+        assertEquals(WALK, b.tick(npc, HOME, 1095, 95, 5.0, false, () -> true, acceptSemantic, null,
+                new Sense("I will pass, sorry", 75, WORK, (r, q) -> false, false)).action());
+
+        // Legacy ScriptState JSON without new fields deserializes cleanly.
+        Brain legacy = new Brain(GSON.fromJson("""
+                {"phase":"FREE","eventDay":0,"visitUntil":0,"script":{"index":1,"until":100,"speechAfter":40}}
+                """, Brain.State.class));
+        assertNull(legacy.state().script().consumedHeardTick());
+        assertTrue(legacy.state().script().cooldowns().isEmpty());
+    }
 }

@@ -1,6 +1,7 @@
 package dev.minenorns;
 
 import dev.minenorns.brain.Brain;
+import dev.minenorns.brain.DialogueChoice;
 import dev.minenorns.jev.JevClient;
 import dev.minenorns.jev.Mind;
 import dev.minenorns.model.Norn;
@@ -12,14 +13,13 @@ import net.minecraft.server.level.ServerPlayer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /** Handles player chat, right-click interaction, and hurt reactions using Jev. */
 final class Conversation {
-    private static final Set<String> CONVERSATIONAL = Set.of("heard", "sense", "reply", "choose");
+    private static final Set<String> CONVERSATIONAL = Set.of("heard", "sense", "reply", "choose", "listen");
 
     enum Kind { CHAT, TOUCH, HURT }
 
@@ -39,8 +39,7 @@ final class Conversation {
         if (Editor.canEdit(sender)) {
             if (text.equalsIgnoreCase("freeze all motor functions")) {
                 for (NornEntity e : nearby) {
-                    Jev.mind(e.profile()).setImpulse(
-                            new Mind.ImpulseSpec(Brain.Impulse.Kind.PAUSE, sender.getUUID(), null, now + 400));
+                    Jev.mind(e.profile()).freeze(now + 400);
                 }
                 return;
             }
@@ -52,22 +51,19 @@ final class Conversation {
 
         String speaker = sender.getScoreboardName();
         String memoryLine = speaker + " said: \"" + text + "\"";
+        nearby.sort(Comparator.comparingDouble(e -> e.distanceToSqr(sender)));
+        int named = DialogueChoice.address(text, nearby.stream().map(e -> e.norn().name()).toList());
+        NornEntity addressee = named >= 0 ? nearby.get(named)
+                : nearby.getFirst().distanceToSqr(sender) <= 36.0 ? nearby.getFirst() : null;
         for (NornEntity e : nearby) {
             Mind mind = Jev.mind(e.profile());
+            if (mind.frozen()) continue;
             mind.remember(now, memoryLine);
-            mind.hear(sender.getUUID(), speaker, text, now);
+            mind.hear(sender.getUUID(), speaker, text, now, e == addressee);
+            if (e == addressee) e.presence().listen(sender, now, 36);
         }
-
-        nearby.sort(Comparator.comparingDouble(e -> e.distanceToSqr(sender)));
-        String lower = text.toLowerCase(Locale.ROOT);
-        NornEntity addressee = nearby.stream()
-                .filter(e -> lower.contains(e.norn().name().toLowerCase(Locale.ROOT)))
-                .findFirst()
-                .orElseGet(() -> nearby.stream()
-                        .filter(e -> e.distanceToSqr(sender) <= 36.0)
-                        .findFirst()
-                        .orElse(null));
         if (addressee != null && !hasConversationalTree(addressee.norn())) {
+            stopToTalk(level, addressee, sender);
             converse(level, addressee, sender, Kind.CHAT, text);
         }
     }
@@ -77,9 +73,19 @@ final class Conversation {
     }
 
     static void touch(ServerLevel level, NornEntity entity, ServerPlayer player) {
-        if (entity.profile() == null || entity.norn() == null) return;
+        if (entity.profile() == null || entity.norn() == null || Jev.mind(entity.profile()).frozen()) return;
+        entity.presence().listen(player, level.getGameTime(), 50);
+        stopToTalk(level, entity, player);
         Jev.mind(entity.profile()).remember(level.getGameTime(), player.getScoreboardName() + " came up to talk to you");
         converse(level, entity, player, Kind.TOUCH, "");
+    }
+
+    private static void stopToTalk(ServerLevel level, NornEntity entity, ServerPlayer player) {
+        Roster.Row row = Roster.of(level).get(entity.profile());
+        if (entity.isPassenger() || row == null || !entity.presence().habits.everyday(row.state().activeNode())) return;
+        Mind mind = Jev.mind(entity.profile());
+        if (mind.impulse() == null)
+            mind.setImpulse(new Mind.ImpulseSpec(Brain.Impulse.Kind.PAUSE, player.getUUID(), null, level.getGameTime() + 40));
     }
 
     static void hurt(ServerLevel level, NornEntity entity, ServerPlayer player) {
@@ -95,8 +101,9 @@ final class Conversation {
         if (norn == null || entity.profile() == null) return;
         Mind mind = Jev.mind(entity.profile());
         JevClient client = Jev.client();
+        if (mind.frozen()) return;
         if (mind.conversing() || !client.available()) {
-            if (kind == Kind.TOUCH) entity.speakNext(player);
+            if (!mind.conversing() || kind == Kind.TOUCH) localReply(level, entity, player, kind, spokenText);
             return;
         }
         mind.conversing(true);
@@ -123,11 +130,10 @@ final class Conversation {
 
         combined.whenComplete((ignored, err) -> level.getServer().execute(() -> {
             mind.conversing(false);
-            if (!entity.isAlive() || entity.isRemoved() || entity.norn() == null) return;
+            if (!entity.isAlive() || entity.isRemoved() || entity.norn() != norn || mind.frozen()
+                    || !player.isAlive() || player.level() != level || player.distanceToSqr(entity) > 256) return;
             if (err != null) {
-                if (kind == Kind.TOUCH && player.isAlive() && !player.isRemoved()) {
-                    entity.speakNext(player);
-                }
+                localReply(level, entity, player, kind, spokenText);
                 return;
             }
 
@@ -142,7 +148,6 @@ final class Conversation {
                     }
                 }
                 mind.remember(now, "You said: \"" + lines.get(linePick) + "\"");
-                mind.speechAfter(now + 40);
             }
 
             int reactPick = reactFut.join();
@@ -171,6 +176,23 @@ final class Conversation {
                 default -> { /* Carry on */ }
             }
         }));
+    }
+
+    private static void localReply(ServerLevel level, NornEntity entity, ServerPlayer player, Kind kind, String text) {
+        Mind mind = Jev.mind(entity.profile());
+        long now = level.getGameTime();
+        if (kind == Kind.TOUCH) {
+            entity.speakNext(player);
+        } else if (kind == Kind.CHAT && now >= mind.speechAfter()) {
+            var lines = entity.norn().dialogue();
+            int reply = DialogueChoice.pick(text, lines, mind.lastLine());
+            if (reply >= 0) {
+                player.sendSystemMessage(entity.dialogue(reply));
+                mind.remember(now, "You said: \"" + lines.get(reply) + "\"");
+            }
+        } else if (kind == Kind.HURT) {
+            entity.presence().listen(player, now, 25);
+        }
     }
 
     private static CompletableFuture<Integer> replyDecision(JevClient client, String state, String pName,

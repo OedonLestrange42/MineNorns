@@ -7,6 +7,7 @@ import dev.minenorns.brain.Sense;
 import dev.minenorns.jev.Mind;
 import dev.minenorns.model.Norn;
 import dev.minenorns.model.Point;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -16,6 +17,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
@@ -25,10 +27,8 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
-import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
-import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
-import net.minecraft.world.entity.ai.util.LandRandomPos;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
+import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -48,10 +48,19 @@ import java.util.UUID;
 public final class NornEntity extends PathfinderMob {
     private static final EntityDataAccessor<String> SKIN =
             SynchedEntityData.defineId(NornEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<Boolean> TALKING =
+            SynchedEntityData.defineId(NornEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> FROZEN =
+            SynchedEntityData.defineId(NornEntity.class, EntityDataSerializers.BOOLEAN);
+    private int speechTicks;
+    private boolean timedCrouch;
     private UUID profile;
     private Norn bound;
     private int nextLine;
     private Point walkingTo;
+    private BlockPos hitch;
+    private Presence presence;
+    private final Roaming roaming = new Roaming();
     private long lastHurtTick = Long.MIN_VALUE;
 
     public NornEntity(EntityType<? extends NornEntity> type, Level level) {
@@ -62,22 +71,38 @@ public final class NornEntity extends PathfinderMob {
     @Override
     protected void registerGoals() {
         goalSelector.addGoal(0, new FloatGoal(this));
-        goalSelector.addGoal(1, new LookAtPlayerGoal(this, Player.class, 7.0f));
-        goalSelector.addGoal(2, new RandomLookAroundGoal(this));
     }
 
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder data) {
         super.defineSynchedData(data);
         data.define(SKIN, "steve");
+        data.define(TALKING, false);
+        data.define(FROZEN, false);
     }
 
     public String skin() { return entityData.get(SKIN); }
+    public boolean isTalking() { return entityData.get(TALKING); }
+    public boolean isFrozen() { return entityData.get(FROZEN); }
+
+    /** May also be called on the server for directed scenes with recorded dialogue. */
+    public void setTalkingFor(int ticks) {
+        speechTicks = Math.max(0, ticks);
+        entityData.set(TALKING, speechTicks > 0);
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (speechTicks > 0 && --speechTicks == 0) entityData.set(TALKING, false);
+    }
+
     Norn norn() { return bound; }
     UUID profile() { return profile; }
+    Presence presence() { return presence; }
 
     boolean allowHurtReaction(long now) {
-        if (now - lastHurtTick < 40) return false;
+        if (lastHurtTick != Long.MIN_VALUE && now - lastHurtTick < 40) return false;
         lastHurtTick = now;
         return true;
     }
@@ -90,6 +115,8 @@ public final class NornEntity extends PathfinderMob {
     void bind(Norn norn) {
         profile = norn.id();
         bound = norn;
+        presence = new Presence(this);
+        roaming.reset();
         entityData.set(SKIN, norn.skin());
         setCustomName(Component.literal(norn.name()));
         setCustomNameVisible(true);
@@ -99,7 +126,7 @@ public final class NornEntity extends PathfinderMob {
     }
 
     void relocate(Point p) {
-        stopRiding();
+        dismountAtPost();
         getNavigation().stop();
         setDeltaMovement(Vec3.ZERO);
         resetFallDistance();
@@ -113,7 +140,10 @@ public final class NornEntity extends PathfinderMob {
     @Override
     protected void customServerAiStep(ServerLevel level) {
         super.customServerAiStep(level);
-        if (bound != null && tickCount % 5 != 0) return;
+        if (bound != null && tickCount % 5 != 0) {
+            presence.track(level.getGameTime());
+            return;
+        }
         Roster roster = Roster.of(level);
         Roster.Row row = roster.get(profile);
         // A move/revival may have replaced this incarnation while its chunk was unloaded.
@@ -140,6 +170,11 @@ public final class NornEntity extends PathfinderMob {
         Oracle oracle = (k, q, o) -> mind.ask(k, q, o, now,
                 () -> Situation.describe(level, this, bound, row.state(), mind), Jev.client());
         Brain.Impulse impulse = Jev.impulse(level, this, mind);
+        if (!bound.determined() && impulse != null && impulse.target() != null
+                && !presence.habits.inside(impulse.target(), Math.min(bound.tolerance(), 14))) {
+            impulse = null;
+        }
+        entityData.set(FROZEN, mind.frozen());
         Mind.Heard heard = mind.heard(now);
         Point playerPos = nearestPlayer == null ? null : new Point(
                 nearestPlayer.blockPosition().getX(),
@@ -150,24 +185,44 @@ public final class NornEntity extends PathfinderMob {
                 heard == null ? Long.MAX_VALUE : now - heard.tick(),
                 playerPos,
                 (radius, query) -> playerHasItem(level, radius, query),
-                isPassenger());
+                isPassenger(), heard != null && heard.addressed(), mind.lastLine(),
+                radius -> {
+                    var horse = nearestHorse(level, radius);
+                    if (horse == null) return null;
+                    var pos = horse.blockPosition();
+                    return new Sense.Horse(new Point(pos.getX(), pos.getY(), pos.getZ()), distanceTo(horse));
+                });
         Brain.Step step = brain.tick(bound, point(), level.getOverworldClockTime(), now,
                 Math.sqrt(nearest), level.isRaining(),
                 () -> NornEvents.ALLOW_EXCURSION.invoker().allow(level, this, bound), oracle, impulse, sense);
+        ServerPlayer speaker = nearestPlayer;
+        if (heard != null && heard.addressed() && now - heard.tick() <= 100
+                && level.getPlayerByUUID(heard.speakerId()) instanceof ServerPlayer addressed
+                && addressed.isAlive() && distanceToSqr(addressed) <= 256) speaker = addressed;
         if (step.line() > 0 && step.line() <= bound.dialogue().size()) {
             String lineText = bound.dialogue().get(step.line() - 1);
             mind.remember(now, "You said: \"" + lineText + "\"");
             Component speech = dialogue(step.line() - 1);
+            presence.listen(speaker, now, speechTicks);
             for (ServerPlayer player : level.players()) {
                 if (distanceToSqr(player) <= 16 * 16) player.sendSystemMessage(speech);
             }
         }
-        if (step.effect() != null) {
-            applyEffect(level, step.effect(), nearestPlayer);
+        if (timedCrouch && !isFrozen() && (step.effect() == null || !step.effect().arg().equals("crouch"))) {
+            setShiftKeyDown(false);
+            setPose(Pose.STANDING);
+            timedCrouch = false;
         }
+        if (step.effect() != null) applyEffect(level, step.effect(), speaker);
         Mob mover = getVehicle() instanceof Mob mount ? mount : this;
-        double speed = mover == this ? 1.0 : 1.55;
-        switch (step.action()) {
+        boolean everyday = impulse == null && step.effect() == null && step.line() == 0
+                && (step.phase() == Brain.Phase.FREE || step.phase() == Brain.Phase.ROUTINE)
+                && presence.habits.everyday(brain.state().activeNode());
+        boolean displaced = everyday && step.phase() == Brain.Phase.FREE && step.action() == Brain.Action.IDLE
+                && mover == this && !presence.habits.atAllowedStop(point());
+        Brain.Action movement = displaced ? Brain.Action.WANDER : step.action();
+        if (movement != Brain.Action.WANDER) roaming.reset();
+        switch (movement) {
             case IDLE -> {
                 mover.getNavigation().stop();
                 walkingTo = null;
@@ -175,14 +230,12 @@ public final class NornEntity extends PathfinderMob {
             case WANDER -> {
                 if (walkingTo != null) mover.getNavigation().stop();
                 walkingTo = null;
-                if (mover.getNavigation().isDone() && getRandom().nextInt(18) == 0) {
-                    var point = LandRandomPos.getPos(mover instanceof PathfinderMob pm ? pm : this, 9, 4);
-                    if (point != null) mover.getNavigation().moveTo(point.x, point.y, point.z, mover == this ? 0.85 : 1.15);
-                }
+                roaming.tick(level, this, mover, presence.habits);
             }
             case WALK -> {
                 Point target = step.target();
                 if (!target.equals(walkingTo) || mover.getNavigation().isDone() && tickCount % (mover == this ? 20 : 10) == 0) {
+                    double speed = mover != this ? 1.55 : everyday ? presence.habits.pace(level.isRaining()) : 1.0;
                     mover.getNavigation().moveTo(target.x() + 0.5, target.y(), target.z() + 0.5, speed);
                     walkingTo = target;
                 }
@@ -197,6 +250,9 @@ public final class NornEntity extends PathfinderMob {
                 if (target != null) relocate(target);
             }
         }
+        presence.decide(level, now, nearestPlayer, everyday && mover.getNavigation().isDone()
+                && (step.action() == Brain.Action.IDLE || step.action() == Brain.Action.WANDER));
+        presence.track(now);
         roster.put(new Roster.Row(bound, getUUID(), point(), brain.state(), row.revision()));
         if (row.state().phase() != step.phase()) {
             NornEvents.PHASE_CHANGED.invoker().changed(level, this, bound, row.state().phase(), step.phase());
@@ -246,7 +302,31 @@ public final class NornEntity extends PathfinderMob {
     }
 
     Component dialogue(int index) {
-        return Component.literal("<" + bound.name() + "> " + bound.dialogue().get(index));
+        String text = bound.dialogue().get(index);
+        Jev.mind(profile).spoke(index, level().getGameTime());
+        setTalkingFor(Math.clamp(12 + text.length(), 22, 110));
+        return Component.literal("<" + bound.name() + "> " + text);
+    }
+
+    private AbstractHorse nearestHorse(ServerLevel level, double radius) {
+        return level.getEntitiesOfClass(AbstractHorse.class, getBoundingBox().inflate(radius),
+                        h -> h.isAlive() && !h.isBaby() && !h.isVehicle() && distanceToSqr(h) <= radius * radius
+                                && h.getOwnerReference() == null
+                                && (!h.isLeashed() || h.getLeashHolder() instanceof LeashFenceKnotEntity)
+                                && hasLineOfSight(h))
+                .stream().min(Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
+    }
+
+    private void dismountAtPost() {
+        var mount = getVehicle();
+        stopRiding();
+        if (hitch != null && mount instanceof AbstractHorse horse && !horse.isLeashed()
+                && horse.position().distanceToSqr(Vec3.atCenterOf(hitch)) <= 5.5 * 5.5
+                && level().getBlockState(hitch).is(BlockTags.FENCES)) {
+            horse.getNavigation().stop();
+            horse.setLeashedTo(LeashFenceKnotEntity.getOrCreateKnot(level(), hitch), true);
+        }
+        hitch = null;
     }
 
     private void applyEffect(ServerLevel level, Brain.Effect effect, ServerPlayer nearestPlayer) {
@@ -271,9 +351,10 @@ public final class NornEntity extends PathfinderMob {
                 switch (effect.arg()) {
                     case "swing" -> swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, true);
                     case "face" -> {
-                        if (nearestPlayer != null) getLookControl().setLookAt(nearestPlayer, 30f, 30f);
+                        presence.listen(nearestPlayer, level.getGameTime(), 24);
                     }
                     case "crouch" -> {
+                        timedCrouch = effect.value() > 0;
                         setShiftKeyDown(true);
                         setPose(Pose.CROUCHING);
                     }
@@ -285,20 +366,18 @@ public final class NornEntity extends PathfinderMob {
             }
             case "mount" -> {
                 if (!isPassenger()) {
-                    double r = Math.max(1.0, effect.value());
-                    AbstractHorse horse = level.getEntitiesOfClass(AbstractHorse.class, getBoundingBox().inflate(r),
-                            h -> h.isAlive() && !h.isVehicle() && distanceToSqr(h) <= r * r)
-                            .stream()
-                            .min(Comparator.comparingDouble(this::distanceToSqr))
-                            .orElse(null);
+                    AbstractHorse horse = nearestHorse(level, Math.min(2.2, effect.value()));
                     if (horse != null) {
-                        if (horse.isLeashed()) horse.dropLeash();
+                        var holder = horse.getLeashHolder();
                         horse.setTamed(true);
-                        startRiding(horse, true, true);
+                        if (startRiding(horse, true, true)) {
+                            hitch = holder instanceof LeashFenceKnotEntity knot ? knot.getPos() : null;
+                            if (hitch != null) horse.removeLeash();
+                        }
                     }
                 }
             }
-            case "dismount" -> stopRiding();
+            case "dismount" -> dismountAtPost();
         }
     }
 
@@ -341,11 +420,13 @@ public final class NornEntity extends PathfinderMob {
     protected void addAdditionalSaveData(ValueOutput out) {
         super.addAdditionalSaveData(out);
         if (profile != null) out.putString("MineNornsProfile", profile.toString());
+        if (hitch != null && isPassenger()) out.store("MineNornsHitch", BlockPos.CODEC, hitch);
     }
 
     @Override
     protected void readAdditionalSaveData(ValueInput in) {
         super.readAdditionalSaveData(in);
         in.getString("MineNornsProfile").ifPresent(value -> profile = UUID.fromString(value));
+        hitch = in.read("MineNornsHitch", BlockPos.CODEC).orElse(null);
     }
 }

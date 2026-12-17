@@ -84,6 +84,29 @@ class ScriptsTest {
         invalid(List.of(ROOT, new ScriptNode("dismount", 1, 0, null, "horse")));
     }
 
+    @Test
+    void validatesPriorityListenAndCooldownNodes() {
+        assertEquals("", Scripts.validate(List.of(
+                new ScriptNode("priority", 0, 0, null, ""),
+                new ScriptNode("cooldown", 1, 1200, null, ""),
+                new ScriptNode("cooldown", 1, 1200, null, "14"),
+                new ScriptNode("listen", 1, 400, null, ""),
+                new ScriptNode("listen", 1, 400, null, "1,2,3@12"),
+                new ScriptNode("listen", 1, 400, null, "@8"))));
+        invalid(List.of(ROOT, new ScriptNode("listen", 1, 19, null, "")));
+        invalid(List.of(ROOT, new ScriptNode("listen", 1, 400, null, "0")));
+        invalid(List.of(ROOT, new ScriptNode("listen", 1, 400, null, "17")));
+        invalid(List.of(ROOT, new ScriptNode("listen", 1, 400, null, "1,@12")));
+        invalid(List.of(ROOT, new ScriptNode("listen", 1, 400, null, "1@0")));
+        invalid(List.of(ROOT, new ScriptNode("listen", 1, 400, null, "1@129")));
+        invalid(List.of(ROOT, new ScriptNode("listen", 1, 400, null, "1@12@5")));
+        invalid(List.of(ROOT, new ScriptNode("listen", 1, 400, null, "abc")));
+        invalid(List.of(ROOT, new ScriptNode("cooldown", 1, 0, null, "")));
+        invalid(List.of(ROOT, new ScriptNode("cooldown", 1, 1200, null, "0")));
+        invalid(List.of(ROOT, new ScriptNode("cooldown", 1, 1200, null, "129")));
+        invalid(List.of(ROOT, new ScriptNode("cooldown", 1, 1200, null, "abc")));
+    }
+
     private static void invalid(List<ScriptNode> nodes) {
         assertFalse(Scripts.validate(nodes).isEmpty());
     }

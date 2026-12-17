@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -49,6 +50,14 @@ def _softmax(logits: list[float]) -> list[float]:
     return [e / total for e in exps]
 
 
+def _urlopen(req: urllib.request.Request, timeout: float):
+    host = (urllib.parse.urlparse(req.full_url).hostname or "").lower()
+    if host in ("127.0.0.1", "localhost", "::1"):
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        return opener.open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
 class LlamaCppBackend:
     name = "llamacpp"
 
@@ -73,7 +82,7 @@ class LlamaCppBackend:
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+        with _urlopen(req, timeout=self.timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         top_list = data["choices"][0]["logprobs"]["content"][0]["top_logprobs"]
         if not top_list:
@@ -297,7 +306,7 @@ def _post_json(url: str, payload: dict, timeout: float = 15.0) -> dict:
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -330,6 +339,36 @@ def run_probe(base_url: str) -> int:
     print("NPC probe :", list(zip(npc_opts, [round(p, 4) for p in probs])), f"ms={npc_res['ms']}")
     if len(probs) != 3 or abs(sum(probs) - 1.0) > 1e-3:
         print(f"ERROR: invalid NPC probability distribution: {probs}", file=sys.stderr)
+        return 1
+
+    sem_opts = [
+        "Yes, the player's reply has that meaning or intent",
+        "No, the player's reply means something else",
+    ]
+    sem_q = 'Does the player\'s latest message match the meaning or intent of "Not today, sheriff, apologies"?'
+    refuse_res = _post_json(
+        f"{url}/v1/decide",
+        {
+            "state": 'You are Sheriff Pickett. You asked the player to hunt Hector Escaton. Just now, Teddy said to you: "no thank you"',
+            "question": sem_q,
+            "options": sem_opts,
+        },
+    )
+    accept_res = _post_json(
+        f"{url}/v1/decide",
+        {
+            "state": 'You are Sheriff Pickett. You asked the player to hunt Hector Escaton. Just now, Teddy said to you: "yes, count me in!"',
+            "question": sem_q,
+            "options": sem_opts,
+        },
+    )
+    print(
+        "Semantic probe:",
+        f"refuse_p={refuse_res['probabilities'][0]:.3f}",
+        f"accept_p={accept_res['probabilities'][0]:.3f}",
+    )
+    if refuse_res["probabilities"][0] < 0.55 or accept_res["probabilities"][0] >= 0.55:
+        print("ERROR: semantic match probe failed threshold check", file=sys.stderr)
         return 1
     return 0
 

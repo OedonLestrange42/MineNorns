@@ -29,7 +29,19 @@ The single-player host and server operators with game master permissions can edi
 | Event | Enable one trip per day for a determined NPC. Set the earliest tick, optional player radius, weather, destination and stay duration. |
 | Tree | Use a visual example, start from scratch or reset to the built-in behavior. The active node updates while viewing a saved tree. Unsaved changes stay local. |
 
-**Free** characters wander by default and never receive schedule corrections. **Determined** characters follow their plan. A legal journey can take them far from home. The game checks their distance from the current leg, how far they have backtracked, and whether they have stopped making progress for 200 ticks. A correction cancels navigation, clears the running tree and restores the current scheduled stop. The game checks for a safe landing next to the stop or back at home if the exact point is blocked.
+**Free** characters wander close to home. Their normal wandering radius is the smaller of their tolerance or 14 blocks. Rain and rest periods narrow that range. Before wandering, they check the path as well as the destination. A stranded wanderer tries walking home first. After 200 ticks without progress it may use a safe landing near home. Explicit walks and rides can take a character farther away. Add a return leg when you author one.
+
+**Determined** characters follow their plan. A legal journey can take them far from home. The game checks their distance from the current leg, how far they have backtracked, and whether they have stopped making progress for 200 ticks. A correction cancels navigation, clears the running tree and restores the current scheduled stop. The game checks for a safe landing next to the stop or back at home if the exact point is blocked.
+
+### Give a host time to notice the town
+
+Leave a **Wait** of 80–160 ticks at an ordinary stop. A host can look up from a barrel, check a horse, greet a neighbour with a nod or watch a visitor pass. The other host may nod back. Put a trade such as “bartender”, “rancher” or “deputy” in the name or backstory to influence these choices. These gestures leave blocks and inventories alone. Speech, explicit gestures and travel take priority. Custom expressions and hat or hair details use the matching Westworld skin files. Generic skins keep their own faces.
+
+To build a daily loop, put a **Priority** node at the root. Put conversations first. Below them, use a Sequence with **At or after**, **Before**, **Cooldown**, **Walk to** and **Wait**. Put a normal patrol last. The priority node checks the earlier branches again while a patrol runs. An ordinary Selector remembers its running child. Time windows use the world clock, so a world with daylight progression disabled stays in its current window.
+
+For a handoff, place **Listen** after a spoken line and add a **Heard chat** branch above it. Address a character by name or a unique word from their name, such as “Sheriff”. An empty Heard chat condition responds to the addressee. Explicit phrases can also cue another character nearby. With Jev offline, replies use the authored lines and favour matching words while avoiding immediate repeats.
+
+For repeatable rides, walk to the hitch before mounting, ride back to the same fence, then dismount. A horse previously tied there can be tied again. Hosts leave player-owned horses and leads held by players alone.
 
 A day starts at tick 0. Noon is 6000, dusk is 12000 and midnight is 18000. The clock rolls to the next day at 24000. At normal speed, 20 ticks take one second.
 

@@ -1,7 +1,9 @@
 import json
+import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import threading
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 
@@ -9,6 +11,7 @@ from jev_server import (
     DecisionService,
     LlamaCppBackend,
     MockBackend,
+    _urlopen,
     build_prompt,
     create_server,
 )
@@ -25,7 +28,7 @@ def _request(url: str, method: str = "GET", body: dict | bytes | None = None) ->
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with _urlopen(req, timeout=5) as resp:
             return resp.status, json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as err:
         return err.code, json.loads(err.read().decode("utf-8"))
@@ -136,6 +139,10 @@ class JevServerTests(unittest.TestCase):
             self.assertGreater(probs[1], probs[0])
             self.assertGreater(probs[2], 0.0)
             self.assertLess(probs[2], probs[0])
+
+            with mock.patch.dict(os.environ, {"HTTP_PROXY": "http://127.0.0.1:9", "http_proxy": "http://127.0.0.1:9"}):
+                proxied_probs = backend.score("Test state", "Pick one?", ["First", "Second", "Third"])
+                self.assertGreater(proxied_probs[1], proxied_probs[0])
         finally:
             stub.shutdown()
             stub.server_close()

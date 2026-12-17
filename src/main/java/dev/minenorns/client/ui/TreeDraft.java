@@ -113,6 +113,10 @@ final class TreeDraft {
             if (("sense".equals(row.kind()) || "player_item".equals(row.kind()) || "hold".equals(row.kind())
                     || "drop".equals(row.kind()) || "emote".equals(row.kind())) && row.text.isBlank())
                 throw new NornDraft.Invalid(NornDraft.Tab.TREE, i, "nodeText");
+            if ("listen".equals(row.kind()) && Scripts.parseListen(row.text) == null)
+                throw new NornDraft.Invalid(NornDraft.Tab.TREE, i, "nodeText");
+            if ("cooldown".equals(row.kind()) && Scripts.parseCooldownRadius(row.text) < 0)
+                throw new NornDraft.Invalid(NornDraft.Tab.TREE, i, "nodeText");
             int value = NornDraft.number(row.value, Scripts.min(row.kind()), Scripts.max(row.kind()),
                     NornDraft.Tab.TREE, i, "nodeValue");
             Point point = row.position == null ? null : row.position.parse(NornDraft.Tab.TREE, i);

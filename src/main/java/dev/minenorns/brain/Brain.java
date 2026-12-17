@@ -5,6 +5,7 @@ import dev.minenorns.model.Norn;
 import dev.minenorns.model.Point;
 import dev.minenorns.model.Stop;
 
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 
 import static dev.minenorns.brain.Node.*;
@@ -32,8 +33,24 @@ public final class Brain {
     /** A zero-length leg confines an arrived NPC to the tolerance around its anchor. */
     public record Leg(Point start, Point target, double bestDistance, long progressTick) {}
 
-    /** Memory for a visual tree. Both deadlines use simulation ticks. */
-    public record ScriptState(int index, long until, long speechAfter) {}
+    /** Memory for a visual tree. Deadlines and heard timestamps use simulation ticks. */
+    public record ScriptState(
+            int index,
+            long until,
+            long speechAfter,
+            Long consumedHeardTick,
+            Long listenStartHeardTick,
+            Long listenHandledHeardTick,
+            int listenStep,
+            Map<Integer, Long> cooldowns) {
+        public ScriptState {
+            cooldowns = cooldowns == null || cooldowns.isEmpty() ? Map.of() : Map.copyOf(cooldowns);
+        }
+
+        public ScriptState(int index, long until, long speechAfter) {
+            this(index, until, speechAfter, null, null, null, 0, Map.of());
+        }
+    }
 
     /** Old saves have no script state. An absent leg means navigation hasn't started. */
     public record State(Phase phase, long eventDay, long visitUntil, Leg leg, ScriptState script) {
