@@ -3,6 +3,7 @@ package dev.minenorns.client.render;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.minenorns.MineNorns;
 import dev.minenorns.NornEntity;
+import dev.minenorns.NornEntity.Gesture;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
@@ -16,6 +17,7 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.core.ClientAsset;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import net.minecraft.world.entity.player.PlayerModelType;
 import net.minecraft.world.entity.player.PlayerSkin;
@@ -39,6 +41,25 @@ public final class NornRendering {
     private static final PlayerSkin FALLBACK = BUILT_INS.get("steve");
     private static final LinkedHashMap<String, PlayerSkin> PACK_SKINS = new LinkedHashMap<>();
     private static final Map<NornEntity, Cue> CUES = new WeakHashMap<>();
+    private static final Map<NornEntity, Performance> PERFORMANCES = new WeakHashMap<>();
+
+    /** Interpolate locally. A long look costs two metadata changes, not a stream of pose packets. */
+    private static final class Performance {
+        private Gesture gesture = Gesture.NONE;
+        private float start, last;
+
+        void sample(NornModel.State state, Gesture next) {
+            float t = state.ageInTicks;
+            if (next != Gesture.NONE) {
+                if (gesture != next || t < start || t - last > 8) start = t;
+                last = t;
+                gesture = next;
+            } else if (t - last >= 8) gesture = Gesture.NONE;
+            state.gesture = gesture;
+            state.gestureAge = t - start;
+            state.release = Math.clamp((t - last) / 8, 0f, 1f);
+        }
+    }
 
     private NornRendering() {}
 
@@ -130,6 +151,12 @@ public final class NornRendering {
         public void submit(NornModel.State state, PoseStack stack, SubmitNodeCollector collector, CameraRenderState camera) {
             if (slimRenderer != null && state.skin.model() == PlayerModelType.SLIM) {
                 slimRenderer.submit(state, stack, collector, camera);
+            } else if (state.hasPose(Pose.SLEEPING)) {
+                // A mob settles at the surface, so raise the centerline by half a torso.
+                stack.pushPose();
+                stack.translate(0, .125f, 0);
+                super.submit(state, stack, collector, camera);
+                stack.popPose();
             } else {
                 super.submit(state, stack, collector, camera);
             }
@@ -150,11 +177,23 @@ public final class NornRendering {
         @Override
         public void extractRenderState(NornEntity entity, NornModel.State state, float partialTick) {
             super.extractRenderState(entity, state, partialTick);
+            if (state.hasPose(Pose.SLEEPING) && state.bedOrientation == null) {
+                // Vanilla uses eyeHeight - .1 as the distance from the feet to the
+                // pillow. With no pillow, center the 1.875-block model on the actor.
+                state.bedOrientation = entity.getDirection();
+                state.eyeHeight = 1.0375f;
+            }
             state.skin = forSkin(entity.skin());
             state.features = NornModel.Features.of(getTextureLocation(state));
             state.phase = Math.floorMod(entity.getUUID().hashCode(), 997);
             state.frozen = entity.isFrozen();
             Cue cue = CUES.get(entity);
+            if (cue == null && !state.frozen && !entity.isTalking() && state.hasPose(Pose.STANDING)) {
+                PERFORMANCES.computeIfAbsent(entity, ignored -> new Performance()).sample(state, entity.gesture());
+            } else {
+                PERFORMANCES.remove(entity);
+                state.gesture = Gesture.NONE;
+            }
             if (state.frozen) state.ageInTicks = 0;
             else if (cue != null && Float.isFinite(cue.ageInTicks())) state.ageInTicks = cue.ageInTicks();
             state.speech = cue == null ? (entity.isTalking() ? 1 : 0) : cue.speech();

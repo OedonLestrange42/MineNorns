@@ -3,7 +3,7 @@
   "id": "minenorns",
   "version": "${version}",
   "name": "MineNorns",
-  "description": "Create living characters, plan their days and send them on conditional excursions.",
+  "description": "Watch Dolores learn from experience, inspect her live semantic graph and see it change while she sleeps.",
   "license": "MIT",
   "authors": ["MineNorns contributors"],
   "environment": "*",

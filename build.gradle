@@ -1,3 +1,7 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+
 plugins {
     id 'net.fabricmc.fabric-loom' version "${loom_version}"
 }
@@ -32,3 +36,55 @@ jar {
 }
 
 test { useJUnitPlatform() }
+
+// Both distributions use the same pinned Fabric API download and game versions.
+def packIndex = layout.projectDirectory.file('release/modrinth.index.json')
+def modJar = tasks.named('jar', Jar).flatMap { it.archiveFile }
+def installManifest = tasks.register('installManifest') {
+    def output = layout.buildDirectory.file('installer/install.json')
+    def versions = [minecraft: minecraft_version, 'fabric-loader': loader_version]
+    def apiPath = "mods/fabric-api-${fabric_api_version}.jar".toString()
+    def releaseVersion = project.version.toString()
+    inputs.files(modJar, packIndex)
+    inputs.properties(versions + [api: apiPath, version: releaseVersion])
+    outputs.file(output)
+    doLast {
+        def index = new JsonSlurper().parse(packIndex.asFile)
+        def api = index.files.find { it.path == apiPath }
+        if (!api || index.dependencies != versions || index.versionId != releaseVersion) {
+            throw new GradleException('Update release/modrinth.index.json to match gradle.properties')
+        }
+        def file = modJar.get().asFile
+        def hash = MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString()
+        output.get().asFile.setText(JsonOutput.toJson([
+            jar: file.name, sha256: hash, fabricApi: api
+        ]), 'UTF-8')
+    }
+}
+
+// Keep runtime tools, weights, world saves and logs out of both packages.
+def playerFiles = copySpec {
+    from('README.md', 'CONTRIBUTING.md', 'LICENSE')
+    from('release') { include 'Start-AI.cmd', 'START-HERE.txt' }
+    into('docs') { from('docs') }
+    into('jev-server') {
+        from('jev-server') { include 'README.md', '*.ps1', 'jev_server.py', 'work_log.py', 'test_jev_server.py' }
+    }
+}
+def agentBundle = tasks.register('agentBundle', Zip) {
+    archiveFileName = "MineNorns-${project.version}.zip"
+    destinationDirectory = layout.buildDirectory.dir('distributions')
+    from(modJar)
+    from(installManifest)
+    from('release') { include 'Install.cmd', 'Install.ps1' }
+    with playerFiles
+}
+def launcherPack = tasks.register('launcherPack', Zip) {
+    dependsOn installManifest
+    archiveFileName = "MineNorns-${project.version}.mrpack"
+    destinationDirectory = layout.buildDirectory.dir('distributions')
+    from(packIndex)
+    into('overrides/mods') { from(modJar) }
+    into('overrides/MineNorns') { with playerFiles }
+}
+tasks.named('assemble') { dependsOn agentBundle, launcherPack }

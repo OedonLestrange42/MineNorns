@@ -10,7 +10,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-public record JevConfig(boolean enabled, String url, int timeoutMs, int maxInFlight, int hearingRadius) {
+public record JevConfig(boolean enabled, String url, int timeoutMs, int maxInFlight, int hearingRadius,
+                        boolean improvise) {
+    public JevConfig(boolean enabled, String url, int timeoutMs, int maxInFlight, int hearingRadius) {
+        this(enabled, url, timeoutMs, maxInFlight, hearingRadius, true);
+    }
     public static final JevConfig DEFAULT = new JevConfig(true, "http://127.0.0.1:8765", 3000, 8, 12);
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -36,7 +40,8 @@ public record JevConfig(boolean enabled, String url, int timeoutMs, int maxInFli
             int timeoutMs = intOr(obj, "timeoutMs", DEFAULT.timeoutMs(), 200, 30_000);
             int maxInFlight = intOr(obj, "maxInFlight", DEFAULT.maxInFlight(), 1, 64);
             int hearingRadius = intOr(obj, "hearingRadius", DEFAULT.hearingRadius(), 1, 64);
-            return new JevConfig(enabled, url, timeoutMs, maxInFlight, hearingRadius);
+            boolean improvise = !obj.has("improvise") || obj.get("improvise").getAsBoolean();
+            return new JevConfig(enabled, url, timeoutMs, maxInFlight, hearingRadius, improvise);
         } catch (IOException | RuntimeException ignored) {
             return DEFAULT;
         }

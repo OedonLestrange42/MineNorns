@@ -1,6 +1,7 @@
 package dev.minenorns.client.render;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.minenorns.NornEntity.Gesture;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
@@ -24,6 +25,8 @@ final class NornModel extends HumanoidModel<NornModel.State> {
         PlayerSkin skin;
         Features features;
         float phase, ride, speech, nod, reach;
+        Gesture gesture = Gesture.NONE;
+        float gestureAge, release;
         boolean frozen;
     }
 
@@ -47,12 +50,13 @@ final class NornModel extends HumanoidModel<NornModel.State> {
     }
 
     private final boolean slim;
-    private final ModelPart lids, lashes, brows, lips, brim, locks, hair, eyes;
+    private final ModelPart lids, alexLids, lashes, brows, lips, brim, locks, hair, eyes;
 
     NornModel(boolean slim) {
         super(mesh(slim), RenderTypes::entityTranslucent);
         this.slim = slim;
         lids = head.getChild("lids");
+        alexLids = head.getChild("alex_lids");
         lashes = head.getChild("lashes");
         brows = head.getChild("brows");
         lips = head.getChild("lips");
@@ -79,6 +83,8 @@ final class NornModel extends HumanoidModel<NornModel.State> {
                         .addBox(-3.09f, 0, 0, 2.18f, 1, 0, Set.of(Direction.NORTH))
                         .addBox(.91f, 0, 0, 2.18f, 1, 0, Set.of(Direction.NORTH)),
                 PartPose.ZERO.scaled(1, 1.14f, 1).translated(0, -5.19f, -4.07f));
+        // The default Alex preset has hair above the eyes. Sample the cheeks instead.
+        pair(head, "alex_lids", 9, 13, -4.04f, 1.08f);
         pair(head, "lashes", 4, 30, -4.06f, .16f);
         pair(head, "brows", 9, 8, -4.75f, .26f);
         head.addOrReplaceChild("lips", CubeListBuilder.create().texOffs(4, 30)
@@ -134,8 +140,27 @@ final class NornModel extends HumanoidModel<NornModel.State> {
             brim.getChild("curl1").zRot = -.68f;
         }
         eyes.visible = brows.visible = lashes.visible = face && s.distanceToCameraSq < 22 * 22;
-        lids.visible = lips.visible = false;
-        if (s.frozen || s.deathTime > 0 || s.hasPose(Pose.SLEEPING)) return;
+        lids.visible = alexLids.visible = lips.visible = false;
+        if (s.hasPose(Pose.SLEEPING)) {
+            // Only cover eyes at known UVs. Leave arbitrary skins alone.
+            eyes.visible = false;
+            lids.visible = face;
+            alexLids.visible = s.skin == NornRendering.forSkin("alex");
+            lashes.visible = face || alexLids.visible;
+            lids.y += 1;
+            lashes.y += .91f;
+            lashes.z -= .04f;
+            head.xRot = head.yRot = 0;
+            head.z -= 1.5f;
+            float breath = .024f * wave((s.ageInTicks + s.phase) * .063f);
+            body.xRot = breath;
+            rightArm.xRot = leftArm.xRot = -.06f + breath;
+            rightArm.zRot = .08f;
+            leftArm.zRot = -.08f;
+            rightLeg.xRot = leftLeg.xRot = 0;
+            return;
+        }
+        if (s.frozen || s.deathTime > 0) return;
 
         float t = s.ageInTicks + s.phase;
         float breath = wave(.083f * t + .22f * wave(.031f * t));
@@ -191,6 +216,62 @@ final class NornModel extends HumanoidModel<NornModel.State> {
         main.xRot += (-1.31f - main.xRot) * s.reach;
         main.yRot -= side * .27f * s.reach;
         main.zRot *= 1 - s.reach;
+        if (s.gesture != Gesture.NONE && rest > 0 && s.speech == 0 && s.reach == 0
+                && s.getMainHandItemStack().isEmpty()) observe(s, main, other, rest, side);
+    }
+
+    /** Alternate holding a pose and relaxing it. Anchor the tilt at the hips so
+     * that the feet stay still while the shoulders follow the chest forward. */
+    private void observe(State s, ModelPart main, ModelPart other, float rest, float side) {
+        float age = s.gestureAge;
+        float weight = rest * smooth(age / 10) * (1 - smooth(s.release));
+        float phase = age % 126;
+        float hold = weight * smooth((phase - 6) / 14) * smooth((93 - phase) / 20);
+        float scan = wave(age * .063f);
+        float tilt;
+        switch (s.gesture) {
+            case SHADE -> {
+                tilt = .04f * hold;
+                // Keep the rigid sleeve outside the temple as the head scans.
+                main.x -= side * .75f * hold;
+                main.xRot += (-2.37f - main.xRot + .04f * scan) * hold;
+                main.yRot -= side * .07f * hold;
+                main.zRot += (.11f * side - main.zRot) * hold;
+                other.xRot += .12f * hold;
+            }
+            case INSPECT -> {
+                tilt = .07f * weight + .14f * hold;
+                head.zRot += (.11f + .05f * scan) * hold * side;
+                main.xRot -= .42f * hold;
+                main.yRot -= .22f * hold * side;
+                other.xRot += .21f * weight;
+            }
+            case REACH -> {
+                tilt = .10f * hold;
+                float pitch = Math.clamp(head.xRot - 1.4f, -1.5f, -.57f);
+                main.xRot += (pitch - main.xRot + .05f * scan) * hold;
+                main.yRot -= (.26f + .12f * scan) * hold * side;
+                head.zRot -= .065f * hold * side;
+            }
+            case WATCH -> {
+                tilt = .075f * hold;
+                head.zRot += .09f * scan * weight;
+                main.xRot -= .40f * hold;
+                other.xRot -= .21f * hold;
+            }
+            default -> { return; }
+        }
+        body.xRot += tilt;
+        float forward = wave(tilt);
+        float down = 1 - (float) Math.cos(tilt);
+        body.z -= 12 * forward;
+        head.z -= 12 * forward;
+        rightArm.z -= 10 * forward;
+        leftArm.z -= 10 * forward;
+        body.y += 12 * down;
+        head.y += 12 * down;
+        rightArm.y += 10 * down;
+        leftArm.y += 10 * down;
     }
 
     private static float smooth(float x) {

@@ -12,3 +12,4 @@ out/
 jev-server/.runtime/
 __pycache__/
 *.gguf
+/logs/

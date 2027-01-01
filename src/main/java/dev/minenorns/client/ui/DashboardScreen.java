@@ -1,22 +1,24 @@
 package dev.minenorns.client.ui;
 
+import dev.minenorns.Packets;
 import dev.minenorns.client.render.NornRendering;
 import dev.minenorns.client.ui.NornDraft.Tab;
+import dev.minenorns.model.Atlas;
 import dev.minenorns.model.Edit;
 import dev.minenorns.model.Entry;
 import dev.minenorns.model.Excursion;
+import dev.minenorns.model.Life;
 import dev.minenorns.model.Norn;
 import dev.minenorns.model.Point;
-import dev.minenorns.model.Rules;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.PlayerFaceExtractor;
 import net.minecraft.client.gui.components.PlayerSkinWidget;
 import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -26,35 +28,51 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** In-world roster and editor. The server sends a fresh snapshot after each accepted edit. */
+/** Profile and network drafts are separate. Graph saves send only changed weights. */
 public final class DashboardScreen extends Screen {
     private static final List<String> SKINS = List.of("steve", "alex", "ari", "efe", "kai", "makena", "noor", "sunny", "zuri");
     static final int TEXT = 0xFFF2F8F6, MUTED = 0xFFACC4CF, MINT = 0xFF74E5BC, GOLD = 0xFFFFCD85, RED = 0xFFFFA19A;
     static final int PLAIN = 0xFF263B4B, SELECTED = 0xFF19564F, PRIMARY = 0xFF16675B, DANGER = 0xFF64383E;
     private static final int CONTROL = 18;
+    private static final List<Tab> TABS = List.of(Tab.NETWORK, Tab.PROFILE, Tab.STORY, Tab.ROUTE, Tab.ADVANCED);
 
-    private final List<Entry> entries;
     private final Consumer<Edit> submit;
+    private final NornDraft draft;
     private Entry selected;
-    private NornDraft draft; // null on roster
-    private Tab tab = Tab.PROFILE;
-    private TreePanel treePanel;
+    private Tab tab;
+    private final NetworkPanel network = new NetworkPanel(this);
+    private final AtlasDraft atlas;
+    private final PlannerPanel planner;
     private Component notice;
-    private boolean dirty, submitting;
+    private int noticeTicks;
+    private boolean dirty, profileChanged, submitting;
     private Runnable confirmation;
     private String prompt;
+    private Component confirmationName;
     private int page, lastPage;
     private int x, top, w, h, y, bodyHeight;
 
     public DashboardScreen(List<Entry> entries, UUID selectedId, String message, Consumer<Edit> submit) {
+        this(entries, selectedId, message, submit, Atlas.EMPTY);
+    }
+
+    public DashboardScreen(List<Entry> entries, UUID selectedId, String message, Consumer<Edit> submit, Atlas places) {
         super(Component.literal("MineNorns"));
-        this.entries = List.copyOf(entries);
         this.submit = submit;
-        selected = entries.stream().filter(e -> e.norn().id().equals(selectedId)).findFirst().orElse(null);
-        if (selected != null) draft = new NornDraft(selected.norn());
-        else if (entries.isEmpty()) draft = newDraft();
+        selected = entries.stream().filter(e -> e.norn().id().equals(selectedId))
+                .findFirst().orElse(entries.isEmpty() ? null : entries.getFirst());
+        draft = selected == null ? newDraft() : new NornDraft(selected.norn());
+        atlas = new AtlasDraft(draft, places == null ? Atlas.EMPTY : places);
+        planner = new PlannerPanel(this, atlas);
+        tab = selected == null ? Tab.PROFILE : Tab.NETWORK;
         if (message != null && !message.isBlank()) {
             notice = message.startsWith("minenorns.") ? Component.translatable(message) : Component.literal(message);
+            if (message.equals("minenorns.msg.atlas.saved")) {
+                tab = Tab.ROUTE;
+                noticeTicks = 60;
+            }
+            if (message.equals("minenorns.msg.saved") || message.equals("minenorns.msg.created")
+                    || message.equals("minenorns.msg.network.saved")) noticeTicks = 60;
         }
     }
 
@@ -75,8 +93,8 @@ public final class DashboardScreen extends Screen {
         var level = minecraft.player.level();
         Point home = level.getBlockState(ahead.below()).isFaceSturdy(level, ahead.below(), Direction.UP)
                 && level.isEmptyBlock(ahead) && level.isEmptyBlock(ahead.above()) ? at(ahead) : here();
-        return new NornDraft(new Norn(UUID.randomUUID(), tr("default.name", entries.size() + 1).getString(),
-                "steve", tr("default.gender").getString(), home, true, 12, List.of(), List.of(), true,
+        return new NornDraft(new Norn(UUID.randomUUID(), "Dolores",
+                "alex", tr("default.gender").getString(), home, false, 12, List.of(), List.of(), true,
                 new Excursion(false, 12000, 8, false, home, 200)));
     }
 
@@ -84,88 +102,75 @@ public final class DashboardScreen extends Screen {
     @Override public boolean isInGameUi() { return true; }
 
     @Override
+    public void tick() {
+        super.tick();
+        if (noticeTicks > 0 && --noticeTicks == 0) notice = null;
+    }
+
+    @Override
     protected void init() {
         // All positions use scaled GUI pixels. A 320x240 screen still has 118 pixels for the form.
-        w = Math.clamp(width - 30, 290, 456);
-        h = Math.clamp(height - 10, 230, 298);
+        boolean canvas = (tab == Tab.NETWORK || tab == Tab.ROUTE) && confirmation == null;
+        boolean wide = canvas && width >= 510;
+        w = canvas ? width - 26 : Math.clamp(width - 30, 290, 512);
+        h = canvas ? height - 8 : Math.clamp(height - 10, 230, 330);
         x = (width - w) / 2;
         top = (height - h) / 2;
-        y = top + 58;
-        bodyHeight = h - 112;
-        treePanel = null;
+        y = top + (wide ? 31 : canvas ? 51 : 58);
+        bodyHeight = h - (y - top) - 54;
         lastPage = 0;
         if (confirmation != null) {
             confirmPanel();
             return;
         }
-
-        int right = x + w;
-        if (draft == null) {
-            button(right - 159, top + 6, 69, tr("reload"), PLAIN, () -> send(new Edit("refresh", null, 0)));
-        } else {
-            button(right - 159, top + 6, 69, tr("roster"), PLAIN, () -> leave(() -> edit(null, null)));
-        }
-        button(right - 86, top + 6, 61, tr("new"), PRIMARY, () -> leave(() -> edit(null, newDraft())));
-        button(right - 21, top + 6, 21, Component.literal("×"), PLAIN, this::onClose).tip("close");
-        if (draft == null) {
-            roster();
+        if (network.editing()) {
+            network.buildEditor(x, top, w, h);
             return;
         }
-        int tabWidth = (w + 3) / Tab.values().length;
-        for (Tab target : Tab.values()) {
-            int left = x + target.ordinal() * tabWidth;
-            button(left, top + 31, target == Tab.TREE ? right - left : tabWidth - 3,
-                    tr("tab." + target.name().toLowerCase(Locale.ROOT)), target == tab ? SELECTED : PLAIN, () -> {
-                        tab = target;
-                        draft.tree.picking = null;
-                        page = 0;
-                        notice = null;
-                        rebuildWidgets();
-                    });
+
+        int right = x + w;
+        button(right - 100, top + 6, 75, tr("reload"), PLAIN,
+                () -> leave(() -> send(new Edit("refresh", null, 0))));
+        button(right - 21, top + 6, 21, Component.literal("×"), PLAIN, this::onClose).tip("close");
+        int tabsLeft = wide ? x + 139 : x;
+        int tabsRight = wide ? right - 108 : right;
+        int tabWidth = (tabsRight - tabsLeft + 3) / TABS.size();
+        for (int i = 0; i < TABS.size(); i++) {
+            Tab target = TABS.get(i);
+            int left = tabsLeft + i * tabWidth;
+            boolean current = target == tab || target == Tab.STORY && tab == Tab.DIALOGUE;
+            String key = target == Tab.ADVANCED ? "manage" : target.name().toLowerCase(Locale.ROOT);
+            button(left, top + (wide ? 6 : 31), i == TABS.size() - 1 ? tabsRight - left : tabWidth - 3,
+                    tr("tab." + key), current ? SELECTED : PLAIN, () -> show(target))
+                    .active = target != Tab.NETWORK || selected != null;
         }
         switch (tab) {
             case PROFILE -> profile();
-            case ROUTE -> route();
+            case STORY -> story();
+            case ADVANCED -> manage();
+            case ROUTE -> planner.build(x, y, w, bodyHeight, selected);
             case DIALOGUE -> dialogue();
-            case EVENT -> event();
-            case TREE -> {
-                treePanel = new TreePanel(this, draft, x, y, w, bodyHeight);
-                treePanel.build();
-            }
+            case NETWORK -> network.build(selected, x, y, w, bodyHeight, dirty);
         }
 
         int actions = top + h - 27;
-        if (selected != null) {
+        if (selected != null && tab == Tab.ADVANCED) {
             button(x, actions, 62, tr("delete"), DANGER,
-                    () -> confirm("delete", () -> send(new Edit("delete", selected.norn(), selected.revision()))));
+                    () -> confirm("delete", () -> send(Edit.delete(selected))));
             button(right - 179, actions, 99, tr("move"), PLAIN, () -> save(true))
                     .tip("move.help").active = draft.alive;
         }
-        button(right - 76, actions, 76, tr(selected == null ? "create" : "save"), PRIMARY,
-                () -> save(false)).tip("save.help");
+        if (tab != Tab.NETWORK || dirty) {
+            button(right - 76, actions, 76, tr(worldOnly() ? "map.save" : selected == null ? "create" : "save"), PRIMARY,
+                    () -> save(false)).tip(worldOnly() ? "map.save.help" : "save.help");
+        }
     }
 
-    private void roster() {
-        label(x, top + 35, tr("count", entries.size()), MINT);
-        int rows = (h - 100) / 28;
-        int start = pages(entries.size(), rows, top + h - 27);
-        for (int i = start; i < Math.min(entries.size(), start + rows); i++) {
-            Entry entry = entries.get(i);
-            int row = top + 49 + (i - start) * 28;
-            addRenderableWidget(new Action(x, row, w, 25, Component.literal(entry.norn().name()), PLAIN,
-                    () -> edit(entry, new NornDraft(entry.norn()))) {
-                @Override
-                void contents(GuiGraphicsExtractor g) {
-                    PlayerFaceExtractor.extractRenderState(g, NornRendering.forSkin(entry.norn().skin()), x + 5, row + 4, 16);
-                    drawFit(g, getMessage(), x + 27, row + 8, w - 207, TEXT);
-                    drawFit(g, phase(entry), x + w - 174, row + 8, 74, entry.norn().alive() ? MINT : RED);
-                    drawFit(g, position(entry), x + w - 96, row + 8, 79, MUTED);
-                    g.text(font, ">", x + w - 12, row + 8, MINT, false);
-                }
-            }).setTooltip(Tooltip.create(Component.literal(entry.norn().name() + "  " + position(entry).getString())));
-        }
-        if (entries.isEmpty()) label(x, y + 8, tr("empty"), MUTED);
-        button(x, top + h - 27, 76, tr("close"), PLAIN, this::onClose);
+    private void show(Tab target) {
+        if (tab == Tab.ROUTE && target != tab) planner.close();
+        tab = target;
+        page = 0;
+        redraw();
     }
 
     private void profile() {
@@ -183,7 +188,8 @@ public final class DashboardScreen extends Screen {
         addRenderableWidget(model);
 
         int half = (span - 5) / 2;
-        field(left, y, half, "name", draft.name, 40, s -> draft.name = s);
+        label(left, y, tr("name"), MUTED);
+        layer((g, mx, my, delta) -> drawFit(g, Component.literal(draft.name), left, y + 16, half, TEXT));
         field(left + half + 5, y, span - half - 5, "gender", draft.gender, 24, s -> draft.gender = s);
         label(left, y + row, tr("skin"), MUTED);
         int sy = y + row + 11;
@@ -191,11 +197,44 @@ public final class DashboardScreen extends Screen {
         input(left + 23, sy, span - 46, tr("skin"), draft.skin, 128, s -> draft.skin = s)
                 .setTooltip(Tooltip.create(tr("skin.help")));
         button(x + w - 20, sy, 20, Component.literal(">"), PLAIN, () -> cycle(1)).tip("skin.next");
-        label(left, y + row * 2, tr("home"), MUTED);
-        coordinates(left, y + row * 2 + 11, span, draft.home);
-        mode(left, y + row * 3, half);
-        button(left + half + 5, y + row * 3, span - half - 5, tr(draft.alive ? "alive" : "dead"),
+        label(left, y + row * 2, tr("home.label"), MUTED);
+        int bottom = y + row * 2 + 11;
+        layer((g, mx, my, delta) -> drawFit(g, tr("home.short", draft.home.x, draft.home.y, draft.home.z),
+                left, bottom + 5, span - 82, MUTED));
+        button(x + w - 78, bottom, 78, tr("home.here"), PLAIN, () -> change(() -> draft.home.set(here())))
+                .tip("home.help");
+        button(left, y + row * 3, span, tr("next.story"), PLAIN, () -> show(Tab.STORY));
+    }
+
+    private void manage() {
+        label(x, y, tr("home.label"), MINT);
+        layer((g, mx, my, delta) -> drawFit(g, tr("home.short", draft.home.x, draft.home.y, draft.home.z),
+                x, y + 17, w - 112, TEXT));
+        button(x + w - 108, y + 12, 108, tr("map.homeEdit"), PRIMARY, () -> {
+            planner.choose(atlas.home, true);
+            show(Tab.ROUTE);
+        });
+        int half = (w - 6) / 2;
+        int row = y + bodyHeight / 3;
+        button(x, row, half, tr(draft.alive ? "alive" : "dead"),
                 draft.alive ? SELECTED : DANGER, () -> change(() -> draft.alive = !draft.alive)).tip("life.help");
+        var limit = tr("tolerance");
+        label(x + half + 6, row + 5, limit, MUTED);
+        input(x + w - 40, row, 40, limit, draft.tolerance, 3, s -> draft.tolerance = s)
+                .setTooltip(Tooltip.create(tr("tolerance.help")));
+        label(x, row + 26, tr("home.range"), MUTED);
+        button(x, y + bodyHeight - CONTROL, w, tr("map.open", atlas.pins.size()), PLAIN, () -> show(Tab.ROUTE));
+    }
+
+    private void story() {
+        int row = (bodyHeight - 18) / 3;
+        field(x, y, w, "backstory", draft.backstory, 200, s -> draft.backstory = s)
+                .setHint(tr("backstory.example"));
+        field(x, y + row, w, "goal", draft.goal, Life.MAX_GOAL, s -> draft.goal = s)
+                .setHint(tr("goal.example"));
+        field(x, y + row * 2, w, "boundary", draft.boundary, Life.MAX_BOUNDARY, s -> draft.boundary = s)
+                .setHint(tr("boundary.example"));
+        button(x, y + bodyHeight - CONTROL, w, tr("facts", draft.dialogue.size()), PLAIN, () -> show(Tab.DIALOGUE));
     }
 
     private void cycle(int direction) {
@@ -203,47 +242,12 @@ public final class DashboardScreen extends Screen {
         change(() -> draft.skin = SKINS.get(index < 0 ? 0 : Math.floorMod(index + direction, SKINS.size())));
     }
 
-    private void mode(int left, int row, int size) {
-        button(left, row, size, tr(draft.determined ? "determined" : "free"), draft.determined ? SELECTED : PLAIN,
-                () -> change(() -> draft.determined = !draft.determined)).tip("mode.help");
-    }
-
-    private int routeRows() { return (bodyHeight - 58) / 22; }
-
-    private void route() {
-        int right = x + w, rows = routeRows();
-        mode(x, y, 88);
-        label(x + 96, y + 5, tr("tolerance"), MUTED);
-        input(x + 162, y, 38, tr("tolerance"), draft.tolerance, 3, s -> draft.tolerance = s)
-                .setTooltip(Tooltip.create(tr("tolerance.help")));
-        button(right - 78, y, 78, tr("add.stop"), PRIMARY, () -> change(() -> {
-            page = draft.route.size() / rows;
-            draft.addStop(here());
-        })).active = draft.route.size() < 32;
-
-        int start = pages(draft.route.size(), rows, y + bodyHeight - CONTROL);
-        label(x, y + 26, tr("tick"), MUTED);
-        label(x + 55, y + 26, tr("stop.xyz"), MUTED);
-        if (draft.route.isEmpty()) label(x, y + 46, tr("route.empty"), MUTED);
-        for (int i = start; i < Math.min(start + rows, draft.route.size()); i++) {
-            var stop = draft.route.get(i);
-            int row = y + 38 + (i - start) * 22;
-            input(x, row, 51, tr("tick"), stop.tick, 5, s -> stop.tick = s)
-                    .setTooltip(Tooltip.create(tr("tick.help")));
-            coordinates(x + 55, row, w - 79, stop.position);
-            button(right - 20, row, 20, Component.literal("×"), DANGER,
-                    () -> change(() -> draft.route.remove(stop))).tip("remove.stop");
-        }
-        label(x, y + bodyHeight - 13, tr("day"), MUTED);
-    }
-
     private int lineRows() { return (bodyHeight - 43) / 22; }
 
     private void dialogue() {
         int right = x + w, rows = lineRows();
-        label(x, y + 5, tr("lines", draft.dialogue.size()), MINT);
-        input(x + 70, y, w - 156, tr("backstory"), draft.backstory, 200, s -> draft.backstory = s)
-                .setTooltip(Tooltip.create(tr("backstory.help")));
+        button(x, y, 56, tr("back"), PLAIN, () -> show(Tab.STORY));
+        label(x + 65, y + 5, tr("lines", draft.dialogue.size()), MINT);
         button(right - 78, y, 78, tr("add.line"), PRIMARY, () -> change(() -> {
             page = draft.dialogue.size() / rows;
             draft.dialogue.add("");
@@ -265,39 +269,19 @@ public final class DashboardScreen extends Screen {
         label(x, y + bodyHeight - 13, tr("talk"), MUTED);
     }
 
-    private void event() {
-        int col = (w + 5) / 3, row = (bodyHeight - 11) / 3;
-        mode(x, y, col - 5);
-        button(x + col, y, col - 5, tr(draft.enabled ? "enabled" : "disabled"), draft.enabled ? SELECTED : PLAIN,
-                () -> change(() -> draft.enabled = !draft.enabled)).tip("event.help");
-        button(x + col * 2, y, col - 5, tr(draft.rain ? "rain" : "any"), draft.rain ? SELECTED : PLAIN,
-                () -> change(() -> draft.rain = !draft.rain)).tip("rain.help");
-        field(x, y + row - 8, col - 5, "after", draft.tick, 5, s -> draft.tick = s)
-                .setTooltip(Tooltip.create(tr("tick.help")));
-        field(x + col, y + row - 8, col - 5, "radius", draft.radius, 3, s -> draft.radius = s)
-                .setTooltip(Tooltip.create(tr("radius.help")));
-        field(x + 2 * col, y + row - 8, col - 5, "stay", draft.stay, 5, s -> draft.stay = s)
-                .setTooltip(Tooltip.create(tr("stay.help")));
-        label(x, y + 2 * row - 7, tr("destination"), MUTED);
-        coordinates(x, y + 2 * row + 4, w, draft.destination);
-        label(x, y + bodyHeight - 10, tr("event.summary"), MUTED);
-    }
-
-    private void coordinates(int left, int row, int span, NornDraft.Coordinates position) {
-        int col = (span - 45) / 3;
-        input(left, row, col - 3, Component.literal("X"), position.x, 11, s -> position.x = s);
-        input(left + col, row, col - 3, Component.literal("Y"), position.y, 11, s -> position.y = s);
-        input(left + 2 * col, row, col - 3, Component.literal("Z"), position.z, 11, s -> position.z = s);
-        button(left + span - 45, row, 45, tr("here"), PLAIN,
-                () -> change(() -> position.set(here()))).tip("here.help");
-    }
-
     private EditBox field(int left, int row, int size, String key, String value, int length, Consumer<String> update) {
         label(left, row, tr(key), MUTED);
         return input(left, row + 11, size, tr(key), value, length, update);
     }
 
     EditBox input(int left, int row, int size, Component label, String value, int length, Consumer<String> update) {
+        return fieldBox(left, row, size, label, value, length, text -> {
+            update.accept(text);
+            profileChanged = dirty = true;
+        });
+    }
+
+    EditBox fieldBox(int left, int row, int size, Component label, String value, int length, Consumer<String> update) {
         EditBox box = new EditBox(font, left, row, size, CONTROL, label);
         box.setMaxLength(length);
         box.setValue(value);
@@ -306,7 +290,6 @@ public final class DashboardScreen extends Screen {
         box.setResponder(text -> {
             if (submitting) return;
             update.accept(text);
-            dirty = true;
             notice = null;
         });
         return addRenderableWidget(box);
@@ -369,16 +352,50 @@ public final class DashboardScreen extends Screen {
     Action widget(Action action) { return addRenderableWidget(action); }
 
     public UUID watching() {
-        return treePanel != null && selected != null && !dirty && !submitting ? selected.norn().id() : null;
+        return canvasOpen() && !network.editing()
+                ? selected.norn().id() : null;
     }
 
-    public void updateActivity(UUID id, long revision, int activeNode, String phase, Point position) {
-        if (id != null && id.equals(watching()) && selected.revision() == revision) {
-            selected = new Entry(selected.norn(), position, phase, revision, activeNode);
+    private boolean canvasOpen() {
+        return tab == Tab.NETWORK && selected != null && confirmation == null && !submitting;
+    }
+
+    private boolean mapOpen() {
+        return tab == Tab.ROUTE && confirmation == null && !submitting;
+    }
+
+    boolean worldOnly() {
+        return tab == Tab.ROUTE && selected == null && !profileChanged;
+    }
+
+    void mapChange(boolean personal) {
+        profileChanged |= personal;
+        dirty = true;
+        notice = null;
+    }
+
+    @Override
+    public void removed() {
+        planner.close();
+        super.removed();
+    }
+
+    void message(Component text) {
+        notice = text;
+        noticeTicks = 0;
+    }
+
+    public void updateActivity(Packets.Activity activity) {
+        if (!activity.id().equals(watching())) return;
+        if (selected.revision() != activity.revision()) {
+            notice = Component.translatable("minenorns.msg.stale");
+            noticeTicks = 0;
+            return;
         }
+        selected = new Entry(selected.norn(), activity.position(), activity.phase(), activity.revision(),
+                activity.activeNode(), activity.network());
+        if (network.update(selected)) rebuildWidgets();
     }
-
-    int activeNode() { return watching() == null ? -1 : selected.activeNode(); }
 
     void redraw() {
         notice = null;
@@ -403,8 +420,37 @@ public final class DashboardScreen extends Screen {
     }
 
     @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean twice) {
+        if (mapOpen() && planner.press(event.x(), event.y(), event.button(), twice)) {
+            setFocused(null);
+            return true;
+        }
+        if (canvasOpen() && network.press(event.x(), event.y(), event.button(), twice)) {
+            setFocused(null);
+            return true;
+        }
+        return super.mouseClicked(event, twice);
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (mapOpen() && planner.drag(event.x(), event.y(), dx, dy)) return true;
+        if (canvasOpen() && network.drag(dx, dy)) return true;
+        return super.mouseDragged(event, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (mapOpen() && planner.release(event.x(), event.y())) return true;
+        if (canvasOpen() && network.release(event.x(), event.y())) return true;
+        return super.mouseReleased(event);
+    }
+
+    @Override
     public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
-        if (!submitting && treePanel != null && vertical != 0 && treePanel.scroll(vertical < 0 ? 1 : -1)) return true;
+        if (mapOpen() && vertical != 0 && planner.scroll(mx, my, vertical)) return true;
+        if (!submitting && tab == Tab.NETWORK && confirmation == null && vertical != 0
+                && network.scroll(mx, my, vertical)) return true;
         if (lastPage == 0 || vertical == 0 || submitting) return super.mouseScrolled(mx, my, horizontal, vertical);
         turn(vertical < 0 ? 1 : -1);
         return true;
@@ -412,7 +458,13 @@ public final class DashboardScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (draft != null && confirmation == null && !submitting
+        if (mapOpen() && !(getFocused() instanceof EditBox) && planner.key(event.key())) return true;
+        if (canvasOpen() && network.editing() && event.hasControlDownWithQuirk() && event.shortcutKey() == 's') {
+            network.save();
+            return true;
+        }
+        if (canvasOpen() && !(getFocused() instanceof EditBox) && network.key(event.key())) return true;
+        if ((tab != Tab.NETWORK || dirty) && confirmation == null && !submitting
                 && event.hasControlDownWithQuirk() && event.shortcutKey() == 's') {
             save(false);
             return true;
@@ -420,54 +472,44 @@ public final class DashboardScreen extends Screen {
         return super.keyPressed(event);
     }
 
-    private void edit(Entry entry, NornDraft next) {
-        selected = entry;
-        draft = next;
-        tab = Tab.PROFILE;
-        dirty = false;
-        notice = null;
-        page = 0;
-        rebuildWidgets();
-    }
-
     void change(Runnable edit) {
         edit.run();
-        dirty = true;
+        profileChanged = dirty = true;
         notice = null;
         rebuildWidgets();
     }
 
     private void save(boolean move) {
-        draft.tree.picking = null;
+        noticeTicks = 0;
         try {
-            Norn norn = draft.build();
-            String error = Rules.validate(norn);
+            var changes = atlas.changes();
+            if (worldOnly() && changes == null) {
+                message(tr("map.noChange"));
+                return;
+            }
+            String action = worldOnly() ? "atlas" : selected == null ? "create" : move ? "move" : "save";
+            var edit = new Edit(action, worldOnly() ? null : draft.build(), selected == null ? 0 : selected.revision())
+                    .withAtlas(changes);
+            String error = Packets.validate(edit);
             if (!error.isEmpty()) {
                 notice = Component.translatable(error);
                 if (error.equals("minenorns.msg.skin")) tab = Tab.PROFILE;
-                if (error.equals("minenorns.msg.tree") || error.equals("minenorns.msg.emptyBranch")) tab = Tab.TREE;
+                if (error.equals("minenorns.msg.life")) tab = Tab.STORY;
+                if (error.startsWith("minenorns.msg.atlas.")) tab = Tab.ROUTE;
                 rebuildWidgets();
                 return;
             }
-            String action = selected == null ? "create" : move ? "move" : "save";
-            send(new Edit(action, norn, selected == null ? 0 : selected.revision()));
+            send(edit);
         } catch (NornDraft.Invalid error) {
             notice = tr("invalid." + error.getMessage());
-            tab = error.tab;
-            if (tab == Tab.TREE) {
-                draft.tree.selected = error.row;
-                draft.tree.offset = error.row;
-            }
-            page = switch (tab) {
-                case ROUTE -> error.row / routeRows();
-                case DIALOGUE -> error.row / lineRows();
-                default -> 0;
-            };
+            tab = error.getMessage().equals("tolerance") ? Tab.ADVANCED : error.tab;
+            if (tab == Tab.ROUTE && error.row < atlas.pins.size()) planner.choose(atlas.pins.get(error.row), true);
+            page = tab == Tab.DIALOGUE ? error.row / lineRows() : 0;
             rebuildWidgets();
         }
     }
 
-    private void send(Edit edit) {
+    void send(Edit edit) {
         submitting = true;
         submit.accept(edit);
     }
@@ -488,6 +530,14 @@ public final class DashboardScreen extends Screen {
 
     void confirm(String key, Runnable action) {
         prompt = key;
+        confirmationName = Component.literal(selected != null ? selected.norn().name() : draft.name);
+        confirmation = action;
+        rebuildWidgets();
+    }
+
+    void confirmMap(Component name, Runnable action) {
+        prompt = "map.remove";
+        confirmationName = name;
         confirmation = action;
         rebuildWidgets();
     }
@@ -495,7 +545,7 @@ public final class DashboardScreen extends Screen {
     private void confirmPanel() {
         int center = top + h / 2, middle = x + w / 2;
         label(x, center - 25, tr(prompt + ".prompt"), GOLD);
-        label(x, center - 10, Component.literal(selected != null ? selected.norn().name() : draft.name), TEXT);
+        label(x, center - 10, confirmationName, TEXT);
         button(middle - 104, center + 15, 100, tr("cancel"), PLAIN, this::onClose);
         button(middle + 4, center + 15, 100, tr(prompt), DANGER, () -> {
             Runnable action = confirmation;
@@ -509,18 +559,15 @@ public final class DashboardScreen extends Screen {
         if (confirmation != null) {
             confirmation = null;
             rebuildWidgets();
-        } else if (treePanel != null && draft.tree.picking != null) {
-            draft.tree.picking = null;
-            redraw();
+        } else if (tab == Tab.DIALOGUE) {
+            show(Tab.STORY);
         } else if (submitting) {
             super.onClose();
+        } else if (network.editing()) {
+            network.cancel();
         } else {
             leave(super::onClose);
         }
-    }
-
-    private static Component phase(Entry entry) {
-        return tr("phase." + entry.phase().toLowerCase(Locale.ROOT));
     }
 
     private static Component position(Entry entry) {
@@ -531,17 +578,11 @@ public final class DashboardScreen extends Screen {
     private Component status() {
         if (submitting) return tr("sending");
         if (notice != null) return notice;
-        if (draft == null) return tr("choose");
-        if (treePanel != null) return treePanel.status();
-        if (tab == Tab.ROUTE || tab == Tab.EVENT) {
-            if (!draft.determined) return tr("inactive");
-            if (minecraft.level != null) {
-                int tick = Math.floorMod(minecraft.level.getOverworldClockTime(), 24_000);
-                return tr("schedule", tick);
-            }
-        }
+        if (tab == Tab.NETWORK) return network.status();
+        if (tab == Tab.STORY) return tr("story.help");
+        if (tab == Tab.ROUTE) return planner.status();
         if (selected == null) return tr("creating");
-        return tr("current", phase(selected), position(selected));
+        return tr("current", NetworkPanel.phase(selected), position(selected));
     }
 
     @Override
@@ -558,17 +599,21 @@ public final class DashboardScreen extends Screen {
         }
         g.fill(x + 4, top + 9, x + 7, top + 12, GOLD);
         g.text(font, title, x + 17, top + 11, MINT, false);
-        if (draft != null && confirmation == null) {
-            drawFit(g, Component.literal((dirty ? "* " : "") + draft.name), x + 80, top + 11,
-                    w - 244, dirty ? GOLD : TEXT);
+        if (confirmation == null) {
+            if (!network.editing()) drawFit(g, Component.literal((dirty ? "* " : "") + draft.name), x + 80, top + 11,
+                    (tab == Tab.NETWORK || tab == Tab.ROUTE) && width >= 510 ? 55 : w - 185, dirty ? GOLD : TEXT);
         }
         if (confirmation == null || submitting) {
             int line = top + h - 45;
             g.fill(x, line - 5, x + w, line - 4, 0xFF334B59);
             Component status = status();
             drawFit(g, status, x, line, w, notice != null ? GOLD : MUTED);
-            if (font.width(status) > w && my >= line - 2 && my <= line + 10) {
-                g.setTooltipForNextFrame(status, mx, my);
+            if (mx >= x && mx < x + w && my >= line - 2 && my <= line + 10) {
+                var details = tab == Tab.NETWORK && notice == null && !submitting ? network.details() : null;
+                if (details != null || font.width(status) > w) {
+                    var tip = details == null ? status : Component.empty().append(status).append("\n").append(details);
+                    g.setTooltipForNextFrame(font.split(tip, Math.min(270, w - 20)), mx, my);
+                }
             }
         }
         super.extractRenderState(g, mx, my, delta);

@@ -1,0 +1,38 @@
+﻿MineNorns 3.3.0   |   Dolores
+Minecraft Java 26.3   •   Fabric Loader 0.20.1   •   Fabric API 0.169.0+26.3   •   Java 25
+
+升级前先备份整个世界。打开旧世界时，只保留 Dolores 为活动角色，
+清空旧剧本、定时出行和仪式。回退时需要同时恢复存档和旧版模组。
+
+选一种方式即可
+
+  新实例    在支持 Modrinth 整合包的启动器内导入 .mrpack 文件。首次启动需联网。
+            导入后已装好模组。打开实例目录里的 MineNorns 文件夹可找到本说明和 AI。
+
+  Windows   先启动一次 Fabric 26.3 后退出。把 ZIP 完整解压到 mods 以外的目录。
+            双击 Install.cmd，选择游戏实例目录或其中的 mods，确认后开始安装。
+            安装器会补齐缺少的 Fabric API。被替换的旧版模组保存在实例下的
+            MineNorns-backups。请自行备份世界，安装器不读写存档。
+
+  手动安装  把 minenorns-3.3.0.jar 和对应的 Fabric API 放入 mods，只留一个版本。
+            联机时服务端与客户端都需要安装。请用世界房主或管理员身份编辑。
+
+进入世界后按 N 或输入 /minenorns。在「角色」里设置 Dolores，点「地图」
+选择安全的家，创建角色。拖动地图标记，按 Ctrl+S 保存。图文指南见 docs/zh_cn.md。
+
+可选本地 AI（Windows x64）
+  双击 Start-AI.cmd，按提示选择模型和 CPU 或 NVIDIA 显卡。首次运行默认使用
+  Qwen3.5-4B Q8_0（权重约 4.48 GB），确认后才下载。就绪后保留窗口，
+  在游戏内输入 /minenorns jev 检查连接。联机时由服务器所在机器运行。
+  不启动 AI 也可以游玩，Dolores 仍会行动和学习。升级 Jev 后请重启服务。
+
+English quick start
+  Back up your world before upgrading. Loading an old world retires all MineNorns
+  characters except Dolores and clears old scripts, scheduled trips and rituals.
+  Import the .mrpack in a compatible launcher for a new instance, or extract the
+  ZIP outside mods. On Windows, close the game and run Install.cmd to select an
+  existing Fabric 26.3 instance. It backs up replaced jars only. For manual
+  installation use one copy of the mod and Fabric API in mods on both sides.
+  Press N or run /minenorns as owner or operator. See README.md for illustrated
+  instructions. For optional local dialogue on Windows x64, run Start-AI.cmd
+  on the host. The first run asks before downloading the model and tools.
