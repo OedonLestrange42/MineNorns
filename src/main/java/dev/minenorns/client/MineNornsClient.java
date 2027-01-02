@@ -40,8 +40,11 @@ public final class MineNornsClient implements ClientModInitializer {
             var data = Packets.JSON.fromJson(packet.json(), Packets.Snapshot.class);
             if (data.rejected() && client.gui.screen() instanceof DashboardScreen screen
                     && screen.reject(data.message())) return;
-            client.gui.setScreen(new DashboardScreen(data.entries(), data.selected(), data.message(),
-                    MineNornsClient::send, data.atlas() == null ? Atlas.EMPTY : data.atlas()));
+            var next = new DashboardScreen(data.entries(), data.selected(), data.message(),
+                    MineNornsClient::send, data.atlas() == null ? Atlas.EMPTY : data.atlas());
+            if ("minenorns.msg.network.saved".equals(data.message()) && client.gui.screen() instanceof DashboardScreen previous)
+                next.showSavedNetwork(previous);
+            client.gui.setScreen(next);
         });
     }
 

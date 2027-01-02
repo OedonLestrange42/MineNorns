@@ -14,6 +14,10 @@ Keep `release/modrinth.index.json` in sync with `gradle.properties`. The build p
 
 `NetworkDraft` stages edits against a frozen forward pass. `NetworkRules` validates the same change set on both sides. A stale touched edge rejects the entire save. The server retains unrelated weights and training samples. Local node positions live under `config/minenorns-layout` and stay out of the server's graph.
 
+Use `InputConstants.MOUSE_BUTTON_LEFT`, `MOUSE_BUTTON_MIDDLE` and `MOUSE_BUTTON_RIGHT` in both panels and game probes. Exercise the world button, marker placement and port dragging with actual `MouseButtonEvent` values. A direct widget callback skips pointer dispatch.
+
+The set of wire destinations is the persisted action list. `NetworkEdit` declares additions and removals explicitly so a stale weight patch cannot reinstall an action. A removed behavior loses its replay samples and is excluded from new Jev ballots. Keep `IDLE` as a fallback and preserve the fixed sleep gate.
+
 `agent.Pursuits` ranks available subjects for the exploration channel. Interest recovers over simulated time. A prior observation in different weather, from another vantage or on a different day can add to a study. The graph chooses between this proposal and the other actions. Each verified observation advances five ticks. A blocked path records a failure. Conversation, sleep and a reload preserve unfinished work. The world stores a rolling notebook of 16 visits and a study of up to three related observations. Only the stage, subject category and percent enter the dashboard.
 
 The format 3 network loader pads format 1 and 2 samples with zeroes for missing inputs and preserves learned edges. The destination input can influence a visit only after an activity or an explicitly named destination matches a desire. `Mind` pairs delivered lines with their actual input, separately for each visitor. `Memory` stores selected player statements and successful food transfers. Narrative replies do not commit actions.

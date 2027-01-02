@@ -24,6 +24,22 @@ public final class NetworkRules {
         for (Cue cue : Cue.values()) CUES.put(cue.id, cue);
     }
     public static List<String> actions() { return List.copyOf(ACTIONS.keySet()); }
+    public static List<String> actions(List<Wire> wires) {
+        var present = outputs(wires);
+        return present.stream().map(Act::name).toList();
+    }
+
+    public static EnumSet<Act> outputs(List<Wire> wires) {
+        var present = EnumSet.noneOf(Act.class);
+        for (Wire wire : wires) present.add(wire.to());
+        return present;
+    }
+
+    public static List<Wire> preset(String id) {
+        Act act = ACTIONS.get(id);
+        if (act == null || act == Act.IDLE) throw new Invalid("fixed");
+        return SemanticNetwork.PRESETS.stream().filter(w -> w.to() == act).toList();
+    }
     public static List<String> cues() { return List.copyOf(CUES.keySet()); }
     public static boolean editable(NetworkView.Edge edge) { return ACTIONS.containsKey(edge.to()); }
 
@@ -61,7 +77,8 @@ public final class NetworkRules {
             if (w.source().contains("*")) products.add(w.source());
             if (w.stale() < 0 || w.stale() > 3) throw new Invalid("fixed");
         }
-        if (outputs.size() != ACTIONS.size()) throw new Invalid("last");
+        // Presence is represented by at least one incoming wire. IDLE is always a legal fallback.
+        if (!outputs.contains(Act.IDLE)) throw new Invalid("last");
         if (products.size() > SemanticNetwork.MAX_TERMS) throw new Invalid("limit");
     }
 
@@ -92,8 +109,25 @@ public final class NetworkRules {
 
     /** Unrelated learning may continue while the user edits a frozen forward pass. */
     public static List<Wire> apply(List<Wire> current, List<Change> changes) {
+        return apply(current, changes, List.of(), List.of());
+    }
+
+    public static List<Wire> apply(List<Wire> current, List<Change> changes,
+                                   List<String> added, List<String> removed) {
         if (changes == null || changes.isEmpty() || changes.size() > 2 * SemanticNetwork.MAX_EDGES)
             throw new Invalid("limit");
+        if (added.size() + removed.size() >= ACTIONS.size()) throw new Invalid("limit");
+        var expected = outputs(current);
+        for (String id : removed) {
+            var act = ACTIONS.get(id);
+            if (act == null || act == Act.IDLE) throw new Invalid("fixed");
+            if (!expected.remove(act)) throw new Invalid("stale");
+        }
+        for (String id : added) {
+            var act = ACTIONS.get(id);
+            if (act == null || act == Act.IDLE) throw new Invalid("fixed");
+            if (removed.contains(id) || !expected.add(act)) throw new Invalid("stale");
+        }
         var next = index(current);
         var touched = new HashSet<Key>();
         for (var change : changes) {
@@ -109,6 +143,9 @@ public final class NetworkRules {
         }
         var result = List.copyOf(next.values());
         check(result);
+        // A new wire learned while removing a node must not leave a partially deleted behavior.
+        if (!expected.equals(outputs(result)))
+            throw new Invalid(added.isEmpty() && removed.isEmpty() ? "last" : "stale");
         return result;
     }
 }

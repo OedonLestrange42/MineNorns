@@ -43,7 +43,7 @@ public final class MineNorns implements ModInitializer {
         Jev.init();
         FabricDefaultAttributeRegistry.register(NORN, Mob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 20).add(Attributes.MOVEMENT_SPEED, 0.28)
-                .add(Attributes.FOLLOW_RANGE, 40));
+                .add(Attributes.ATTACK_DAMAGE, 2).add(Attributes.FOLLOW_RANGE, 40));
         Packets.register();
         // Migrate even if the actors' chunks never tick. Filter their old incarnations on load.
         ServerLevelEvents.LOAD.register((server, level) -> Roster.of(level));

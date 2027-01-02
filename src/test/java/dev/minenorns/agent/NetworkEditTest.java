@@ -20,6 +20,56 @@ class NetworkEditTest {
     private final AtomicInteger dirty = new AtomicInteger();
     private final SemanticNetwork model = new SemanticNetwork(null, dirty::incrementAndGet);
 
+    private NetworkEdit remove(Act act) {
+        var changes = model.snapshot().wires().stream().filter(w -> w.to() == act)
+                .map(w -> new Change(w.source(), act.name(), w.weight(), null)).toList();
+        return new NetworkEdit(UUID.randomUUID(), changes, List.of(), List.of(act.name()));
+    }
+
+    @Test
+    void removingBehaviorPurgesOnlyItsVotesAndTracesAndSurvivesSleepAndReload() {
+        var meal = model.choose(Map.of(HUNGER, .9), List.of(EAT, IDLE), new double[]{1, 0});
+        model.record(model.choose(Map.of(), List.of(IDLE), new double[0]), .08);
+        for (int i = 0; i < 3; i++) model.record(meal, .8);
+        assertEquals(EAT, model.choose(Map.of(HUNGER, .9), List.of(EAT, IDLE), new double[]{1, 0}).action());
+        model.edit(remove(EAT));
+        model.record(meal, 1.);
+        assertEquals(List.of(IDLE), model.snapshot().trials().stream().map(SemanticNetwork.Trial::action).toList());
+        var view = model.view("IDLE");
+        assertTrue(view.nodes().stream().noneMatch(n -> n.id().equals("EAT") || n.id().equals("jev.eat")
+                || n.id().equals("result") && n.formula().contains("EAT")));
+        assertTrue(view.edges().stream().noneMatch(w -> w.from().equals("EAT") || w.to().equals("EAT")));
+        model.consolidate(12);
+        var saved = Packets.JSON.toJson(model.snapshot());
+        var loaded = new SemanticNetwork(Packets.JSON.fromJson(saved, SemanticNetwork.Snapshot.class), () -> {});
+        assertFalse(loaded.enabled(EAT));
+        assertEquals(IDLE, loaded.choose(Map.of(HUNGER, 1.), List.of(EAT, IDLE), new double[]{1, 0}).action());
+        var restore = NetworkRules.preset("EAT").stream()
+                .map(w -> new Change(w.source(), "EAT", null, w.weight())).toList();
+        loaded.edit(new NetworkEdit(UUID.randomUUID(), restore, List.of("EAT"), List.of()));
+        assertEquals(EAT, loaded.choose(Map.of(HUNGER, .9), List.of(EAT, IDLE), new double[0]).action());
+    }
+
+    @Test
+    void nodeChangesAreExplicitAtomicAndCannotBypassLearningConflictsOrTheIdleFallback() {
+        var removeWork = remove(WORK);
+        var original = model.snapshot();
+        assertThrows(NetworkRules.Invalid.class, () -> model.edit(removeWork.changes()));
+        assertThrows(NetworkRules.Invalid.class, () -> model.edit(remove(IDLE)));
+        assertThrows(NetworkRules.Invalid.class, () -> model.edit(List.of(new Change("danger", "ATTACK", null, 1.))));
+        assertThrows(NetworkRules.Invalid.class, () -> model.edit(new NetworkEdit(UUID.randomUUID(),
+                removeWork.changes(), List.of("INVENTED"), List.of("WORK"))));
+        assertEquals(original, model.snapshot());
+        model.edit(List.of(new Change("rain", "WORK", null, .4)));
+        var learned = model.snapshot();
+        assertThrows(NetworkRules.Invalid.class, () -> model.edit(removeWork));
+        assertEquals(learned, model.snapshot());
+        model.edit(remove(WORK));
+        assertThrows(NetworkRules.Invalid.class, () -> model.edit(List.of(new Change("one", "WORK", null, 1.))));
+        assertFalse(model.enabled(WORK));
+        assertEquals(2, dirty.get());
+    }
+
     @Test
     void editAffectsLegalDecisionsSurvivesReloadAndPreservesReplay() {
         var inputs = Map.of(RAIN, 1., EXPOSED, 1., CURIOUS, .6);

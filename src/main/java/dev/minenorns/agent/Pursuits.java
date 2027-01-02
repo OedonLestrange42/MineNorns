@@ -91,6 +91,13 @@ public final class Pursuits {
     boolean active() { return current != null; }
     boolean observing() { return observing; }
     void pause() { observing = false; }
+    /** Retire the active task without erasing the notebook, supplies or completed deeds. */
+    void leaveProject() {
+        current = null;
+        bid = null;
+        effort = 0;
+        observing = surveyingWater = false;
+    }
     void contact(long now) { socialUntil = now + 1200; dirty.run(); }
     double solitude(long now) {
         return Math.min(1, Math.clamp((socialUntil - now) / 1200., 0, 1) + (active() ? .4 : 0));

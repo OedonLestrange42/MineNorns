@@ -28,6 +28,8 @@ public final class Dolores {
         Point wander();
         boolean canAttend(String key);
         boolean attend(String key);
+        default boolean canAttackHostile() { return false; }
+        default boolean attackHostile() { return false; }
         boolean valid(Place place);
         default List<Destination> destinations() { return List.of(); }
         default boolean askDirections(Destination destination) { return false; }
@@ -77,6 +79,7 @@ public final class Dolores {
         this.agent = agent;
         this.network = new SemanticNetwork(saved, dirty);
         this.pursuits = new Pursuits(npc, previous, dirty);
+        if (!network.enabled(EXPLORE)) pursuits.leaveProject();
     }
 
     public static boolean late(long clock) {
@@ -97,7 +100,20 @@ public final class Dolores {
 
     SemanticNetwork.Snapshot snapshot() { return network.snapshot(); }
     Pursuits pursuits() { return pursuits; }
-    public void editNetwork(NetworkEdit edit) { network.edit(edit.changes()); }
+    public void editNetwork(NetworkEdit edit) {
+        network.edit(edit);
+        if (edit.added().isEmpty() && edit.removed().isEmpty()) return;
+        // Votes index the old option list. Never interpret them against a changed repertoire.
+        if (pending != null || attempt != null && !network.enabled(attempt.option().act())) cancel();
+        if (edit.removed().contains(action)) action = "IDLE";
+        if (edit.removed().contains(EXPLORE.name())) pursuits.leaveProject();
+        if (attention != null && attention.spot() != null && !network.enabled(APPROACH)) {
+            release();
+            action = "IDLE";
+        }
+        for (String id : edit.removed()) cooldowns.remove(Act.valueOf(id));
+        nextQuestion = 0;
+    }
     NetworkView view() { return network.view(action).withProject(pursuits.view()); }
     public String action() { return action; }
     public boolean offerFlower(UUID donor) { return pursuits.deeds().offerFlower(donor); }
@@ -119,7 +135,7 @@ public final class Dolores {
 
     /** Direct player requests expire and cannot enable a world-changing tool. */
     public boolean listen(Scene scene, Point spot, int ticks) {
-        if (scene.person() == null || spot != null && (!inside(scene, spot)
+        if (scene.person() == null || spot != null && (!network.enabled(APPROACH) || !inside(scene, spot)
                 || spot.distance(scene.person().point()) > 3)) return false;
         cancel();
         attention = new Attention(scene.person().id(), spot, scene.now() + ticks);
@@ -174,31 +190,35 @@ public final class Dolores {
     private List<Option> options(Scene s, Body body) {
         var list = new ArrayList<Option>();
         list.add(new Option(IDLE));
-        if (agent.fatigue() >= 12) list.add(new Option(REST));
-        if (s.here().distance(npc.home()) > 1) list.add(new Option(HOME, npc.home(), null, ""));
-        Point nearby = body.wander();
+        if (network.enabled(REST) && agent.fatigue() >= 12) list.add(new Option(REST));
+        if (network.enabled(HOME) && s.here().distance(npc.home()) > 1) list.add(new Option(HOME, npc.home(), null, ""));
+        Point nearby = network.enabled(WANDER) ? body.wander() : null;
         if (nearby != null && Agent.local(npc, s.clock(), nearby)) list.add(new Option(WANDER, nearby, null, ""));
         if (s.person() != null) {
             boolean attentive = pursuits.solitude(s.now()) < .6 && agent.fear() < 50;
-            if (attentive) list.add(new Option(WATCH));
+            if (network.enabled(WATCH) && attentive) list.add(new Option(WATCH));
             double distance = s.here().distance(s.person().point());
-            if (attentive && distance > 2.2 && inside(s, s.person().point()))
+            if (network.enabled(APPROACH) && attentive && distance > 2.2 && inside(s, s.person().point()))
                 list.add(new Option(APPROACH, s.person().point(), null, ""));
             Point away = Agent.awayFrom(s.here(), s.person().point());
-            if ((agent.fear() > 0 || distance < 1.5) && inside(s, away)) list.add(new Option(RETREAT, away, null, ""));
-            if (attentive && body.canSpeak() && distance <= 5) list.add(new Option(SPEAK));
+            if (network.enabled(RETREAT) && (agent.fear() > 0 || distance < 1.5) && inside(s, away))
+                list.add(new Option(RETREAT, away, null, ""));
+            if (network.enabled(SPEAK) && attentive && body.canSpeak() && distance <= 5) list.add(new Option(SPEAK));
         }
-        if (body.canAttend("work_nearby")) list.add(new Option(WORK));
-        if (body.canAttend("watch_horse")) list.add(new Option(HORSE));
-        if (!agent.surroundings().danger()) {
-            String meal = agent.appetite().prefer(npc.life().goal(), npc.backstory());
+        if (network.enabled(WORK) && body.canAttend("work_nearby")) list.add(new Option(WORK));
+        if (network.enabled(HORSE) && body.canAttend("watch_horse")) list.add(new Option(HORSE));
+        boolean threat = network.enabled(ATTACK) && body.canAttackHostile();
+        if (threat) list.add(new Option(ATTACK));
+        if (!threat && !agent.surroundings().danger()) {
+            String meal = network.enabled(EAT) ? agent.appetite().prefer(npc.life().goal(), npc.backstory()) : "";
             if (!meal.isEmpty()) list.add(new Option(EAT, null, null, meal));
-            if (agent.fear() < 50 && agent.fatigue() < 90 && (meal.isBlank() || agent.appetite().hunger() < 75)) {
+            if (network.enabled(EXPLORE) && agent.fear() < 50 && agent.fatigue() < 90
+                    && (meal.isBlank() || agent.appetite().hunger() < 75)) {
                 Place p = pursuits.propose(s, agent, place -> inside(s, place.point()) && body.valid(place));
                 if (p != null) list.add(new Option(EXPLORE, p.point(), p, Pursuits.describe(p.site(), false)));
             }
         }
-        if (cooldowns.getOrDefault(VISIT, 0L) <= s.now()) {
+        if (network.enabled(VISIT) && cooldowns.getOrDefault(VISIT, 0L) <= s.now()) {
             Option visit = visit(s, body);
             if (visit != null) list.add(visit);
         }
@@ -249,7 +269,7 @@ public final class Dolores {
         cues.put(Cue.HUNGER, agent.appetite().hunger() / 100.);
         cues.put(Cue.RAIN, s.rain() ? 1. : 0.);
         cues.put(Cue.EXPOSED, view.sheltered() ? 0. : 1.);
-        cues.put(Cue.DANGER, view.danger() ? 1. : 0.);
+        cues.put(Cue.DANGER, view.danger() || options.stream().anyMatch(o -> o.act() == ATTACK) ? 1. : 0.);
         int tick = Math.floorMod(s.clock(), Brain.DAY_TICKS);
         cues.put(Cue.DUSK, tick < 18000 ? (tick - 11000) / 7000. : 0.);
         cues.put(Cue.AWAY, s.here().distance(npc.home()) / Math.min(128, npc.tolerance()));
@@ -326,6 +346,17 @@ public final class Dolores {
                 agent.surroundings().sheltered(), agent.memory().remembers(option.detail()));
         action = option.act().name();
         greeted = false;
+        if (choice.action() == ATTACK) {
+            cooldowns.put(ATTACK, now + 20);
+            // The body checks range and line of sight again. Thorns can synchronously interrupt us.
+            boolean hit = body.attackHostile();
+            if (attempt != null) {
+                network.record(choice, hit ? .85 : -.35);
+                attempt = null;
+                if (!hit) action = "IDLE";
+            }
+            return Motion.STILL;
+        }
         boolean accepted = switch (choice.action()) {
             case EXPLORE -> {
                 pursuits.begin(option.place());
@@ -425,7 +456,7 @@ public final class Dolores {
                     nextTrip = s.now() + 2400;
                     var fresh = body.resense();
                     if (fresh != null) agent.surroundings(fresh);
-                    pursuits.arrive(o.trip(), s.here(), agent.surroundings(),
+                    if (network.enabled(EXPLORE)) pursuits.arrive(o.trip(), s.here(), agent.surroundings(),
                             p -> inside(s, p.point()) && body.valid(p));
                     yield pursuits.active() ? .96 : .35;
                 }
@@ -433,6 +464,7 @@ public final class Dolores {
             }
             case WANDER -> Math.min(.45, attempt.start().here().distance(s.here()) / 12.);
             case HORSE, WORK -> .25;
+            case ATTACK -> throw new IllegalStateException("A melee strike resolves in one tick");
         };
         if (!attempt.sheltered() && s.rain() && agent.surroundings().sheltered()) result += .35;
         network.record(attempt.choice(), result);

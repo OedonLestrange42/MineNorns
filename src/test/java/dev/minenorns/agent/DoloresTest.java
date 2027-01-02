@@ -5,6 +5,7 @@ import dev.minenorns.agent.Agent.Scene;
 import dev.minenorns.agent.SemanticNetwork.Act;
 import dev.minenorns.model.Excursion;
 import dev.minenorns.model.Norn;
+import dev.minenorns.model.NetworkEdit;
 import dev.minenorns.model.Point;
 import org.junit.jupiter.api.Test;
 
@@ -28,6 +29,11 @@ class DoloresTest {
 
     static final class Body implements Dolores.Body {
         int calls, meals, greetings;
+        boolean hostile, hit;
+        int attacks;
+        List<String> lastOptions = List.of();
+        public boolean canAttackHostile() { return hostile; }
+        public boolean attackHostile() { attacks++; return hit; }
         boolean hang, offline, speaking;
         String preferred = "Walk somewhere new nearby";
         CompletableFuture<double[]> answer;
@@ -40,6 +46,7 @@ class DoloresTest {
         public boolean canSpeak() { return speaking; }
         public void greet() { greetings++; }
         public CompletableFuture<double[]> ask(String question, List<String> actions) {
+            lastOptions = actions;
             calls++;
             assertTrue(question.endsWith("?"));
             answer = new CompletableFuture<>();
@@ -59,6 +66,62 @@ class DoloresTest {
         var scene = new Scene(now, now, pos, false, visitor, true);
         agent.metabolism(scene, false);
         return policy.tick(scene, body, false);
+    }
+
+    private void remove(Act act) {
+        var changes = policy.snapshot().wires().stream().filter(w -> w.to() == act)
+                .map(w -> new NetworkEdit.Change(w.source(), act.name(), w.weight(), null)).toList();
+        policy.editNetwork(new NetworkEdit(PROFILE.id(), changes, List.of(), List.of(act.name())));
+    }
+
+    @Test
+    void removingAnOptionInvalidatesAnInflightVoteAndCancelsAMovingAction() {
+        body.hang = true;
+        tick(5, HOME, null);
+        var answer = body.answer;
+        remove(Act.WORK);
+        assertTrue(answer.isCancelled());
+        body.hang = false;
+        assertEquals(PATH, tick(10, HOME, null).goal());
+        remove(Act.WANDER);
+        assertEquals("IDLE", policy.action());
+        assertNull(tick(20, HOME, null).goal());
+        assertTrue(policy.snapshot().trials().isEmpty());
+    }
+
+    @Test
+    void attackIsOptInNeedsRealReachAndLearnsFromTheHitOnly() {
+        body.preferred = "Strike";
+        body.hostile = true;
+        tick(0, HOME, null);
+        assertTrue(body.lastOptions.stream().noneMatch(o -> o.startsWith("Strike")));
+        assertEquals(0, body.attacks);
+        policy.cancel();
+        var add = NetworkRules.preset("ATTACK").stream().map(w ->
+                new NetworkEdit.Change(w.source(), "ATTACK", null, w.weight())).toList();
+        policy.editNetwork(new NetworkEdit(PROFILE.id(), add, List.of("ATTACK"), List.of()));
+        assertTrue(new Agent(PROFILE, agent.snapshot(), () -> {}).networkView().nodes().stream()
+                .anyMatch(n -> n.id().equals("ATTACK")));
+        body.hostile = false;
+        tick(5, HOME, null);
+        assertTrue(body.lastOptions.stream().noneMatch(o -> o.startsWith("Strike")));
+        policy.cancel();
+        body.hostile = body.hit = true;
+        tick(120, HOME, null);
+        assertTrue(body.lastOptions.stream().anyMatch(o -> o.startsWith("Strike")));
+        assertEquals(1, body.attacks);
+        assertTrue(policy.snapshot().trials().getLast().reward() > 0);
+        tick(125, HOME, null);
+        assertEquals(1, body.attacks);
+        policy.cancel();
+        body.hit = false;
+        tick(240, HOME, null);
+        assertEquals(2, body.attacks);
+        assertTrue(policy.snapshot().trials().getLast().reward() < 0);
+        remove(Act.ATTACK);
+        tick(360, HOME, null);
+        assertEquals(2, body.attacks);
+        assertTrue(body.lastOptions.stream().noneMatch(o -> o.startsWith("Strike")));
     }
 
     @Test

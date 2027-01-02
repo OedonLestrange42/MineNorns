@@ -1,16 +1,16 @@
-# MineNorns 3.3 · Dolores 玩家指南
+# MineNorns 3.4 · Dolores 玩家指南
 
 **旧存档首次加载时会迁移。** 建议先备份世界。主世界保留一位 Dolores，沿用她的身份、家、故事、台词、具名地点和已有的玩家记忆。旧剧本、定时出行和仪式都会清空，其余模组角色只留下停用资料。以后加载旧区块时，旧实体也会被过滤。回退时请一并还原旧存档和模组。
 
-## [下载安装包](https://github.com/OedonLestrange42/MineNorns/releases/tag/v3.3.0)
+## [下载安装包](https://github.com/OedonLestrange42/MineNorns/releases)
 
 使用 Minecraft Java 26.3 和 Java 25。根据自己的游戏环境选一个文件即可。
 
 | 使用场景 | 文件 | 操作 |
 | --- | --- | --- |
-| 新建实例 | `MineNorns-3.3.0.mrpack` | 在兼容 Modrinth 整合包的启动器里导入，联网安装 Fabric Loader 和 Fabric API。 |
-| 已有 Windows Fabric 26.3 实例 | `MineNorns-3.3.0.zip` | 退出游戏，把压缩包解压到 `mods` 以外的目录。双击 `Install.cmd`，选择实例目录或其中的 `mods`。安装器会补齐缺少的 Fabric API，旧版模组会转存到 `MineNorns-backups`。存档需另行备份。 |
-| 手动安装或开服 | `minenorns-3.3.0.jar` | 使用 Fabric Loader 0.20.1 和 Fabric API 0.169.0+26.3。客户端与服务端的 `mods` 中各保留一份新版模组。 |
+| 新建实例 | `MineNorns-3.4.0.mrpack` | 在兼容 Modrinth 整合包的启动器里导入，联网安装 Fabric Loader 和 Fabric API。 |
+| 已有 Windows Fabric 26.3 实例 | `MineNorns-3.4.0.zip` | 退出游戏，把压缩包解压到 `mods` 以外的目录。双击 `Install.cmd`，选择实例目录或其中的 `mods`。安装器会补齐缺少的 Fabric API，旧版模组会转存到 `MineNorns-backups`。存档需另行备份。 |
+| 手动安装或开服 | `minenorns-3.4.0.jar` | 使用 Fabric Loader 0.20.1 和 Fabric API 0.169.0+26.3。客户端与服务端的 `mods` 中各保留一份新版模组。 |
 
 **本地对话可选。** Windows x64 用户双击解压目录里的 `Start-AI.cmd`。整合包用户可在实例目录下的 `MineNorns` 文件夹找到它。首次默认选择 Qwen3.5-4B Q8_0，确认后才下载约 4.48 GB 权重及运行工具。保留窗口，进游戏输入 `/minenorns jev` 检查连接。联机时由服务端运行。离线时 Dolores 仍会行动和学习。
 
@@ -21,6 +21,8 @@
 ![Dolores 在观察花瓣时的节点和连线](dolores-project.png)
 
 ## 在地图上标记地点
+
+**快速试一下**　点底部「+ 全局」，再用鼠标左键点湖岸的空地。金色标记会立即出现在地图上，右侧自动选中「全局地标 1」之类的默认名称。直接输入「甜水湖」，按 **Ctrl+S** 保存。右键取消放置。点右侧「全局」可以修改已有私人地点的公开状态。
 
 按 **N → 地图**。滚轮缩放，拖动空白处或按住中键平移，点「回玩家」重新定位。要看屋里，点「地表」切到玩家所在楼层，再在右侧高度条上滚动微调。地图只显示客户端已加载的区块。点门口、岸边或室内能站稳且上方有空间的地面。
 
@@ -68,6 +70,16 @@
 
 ## 在画布里修改网络
 
+### 添加或移除行为
+
+按 **N → 语义网络 → + 行为节点池**。点右侧「添加」会生成行为节点、对应的 Jev 投票和默认连线。点已加入的行为名称，可定位节点并调整输入。点「移除」会连同它的投票和连线一起移出草稿。按 **Ctrl+S** 保存。保存前点「撤销」可找回原来的权重，移除后重新添加会使用预设权重。
+
+![行为节点池中的添加与移除按钮](dolores-pool.png)
+
+共 14 个行为，其中「停留」为固定保底，其余 13 个可以增删，每种行为最多一个。「工作」用于附近的工作台，「进食」需要随身有口粮，「探索」支持观察、写生和农事。「攻击」默认关闭，加入后只会近战攻击视野内够得着的敌对怪物，不追击，也不会攻击玩家或村民。当前不满足执行条件的行为仍能在全图编辑。
+
+### 调整连线
+
 ![在编辑面板里将两个感知相乘并连接到探索](dolores-editor.png)
 
 1. 点「编辑」进入全图草稿。画面定格，Dolores 仍在世界里活动。点选连线，在右侧输入 −2 到 2 的权重，点「应用」预览。也可以从输出端口拖到行动节点来增加连线。
@@ -85,7 +97,7 @@
 
 ## 安装与模型
 
-Minecraft Java 26.3、Fabric Loader 0.20.1、Fabric API 0.169.0+26.3、Java 25。服务端和客户端都用 `minenorns-3.3.0.jar` 替换旧版。请同时更新 [Jev 服务](../jev-server/README.md) 并重启，保留同目录的 `work_log.py`。服务只读取文字描述，无需截图。用 `/minenorns jev` 查看连接。
+Minecraft Java 26.3、Fabric Loader 0.20.1、Fabric API 0.169.0+26.3、Java 25。服务端和客户端都用 `minenorns-3.4.0.jar` 替换旧版。请同时更新 [Jev 服务](../jev-server/README.md) 并重启，保留同目录的 `work_log.py`。服务只读取文字描述，无需截图。用 `/minenorns jev` 查看连接。
 
 在 Windows 上运行 `jev-server\setup.ps1 -Model Qwen8` 安装 Qwen3.5-4B Q8_0。也可改用 `Qwen`（同一模型 Q4_K_M）或 `MiniCPM`（MiniCPM-V 4.7 1B 和 DSpark）。运行 `jev-server\start.ps1` 会加载上次安装时选中的模型。已有权重时也可以在启动时用 `-Model` 临时切换。分发包不含模型权重。
 

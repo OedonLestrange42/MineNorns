@@ -1,11 +1,11 @@
-# MineNorns 3.3 · Dolores
+# MineNorns 3.4 · Dolores
 
 [简体中文玩家指南](docs/zh_cn.md) · [Learning and development](CONTRIBUTING.md) · [Local model](jev-server/README.md)
 
-**[Download 3.3.0](https://github.com/OedonLestrange42/MineNorns/releases/tag/v3.3.0)** · Minecraft Java 26.3 · Java 25
+**[Published builds](https://github.com/OedonLestrange42/MineNorns/releases)** · Minecraft Java 26.3 · Java 25
 
-* **New instance** — import `MineNorns-3.3.0.mrpack` into a compatible launcher. It sets up Fabric Loader 0.20.1 and Fabric API. Open the instance's `MineNorns` folder for the guide and optional AI launcher.
-* **Existing Fabric instance on Windows** — close the game, extract `MineNorns-3.3.0.zip` outside `mods` and double-click `Install.cmd`. Choose the instance or its `mods` folder. The installer downloads Fabric API if missing and keeps replaced mod jars in `MineNorns-backups`. **Back up your saves separately before upgrading.**
+* **New instance** — import `MineNorns-3.4.0.mrpack` into a compatible launcher. It sets up Fabric Loader 0.20.1 and Fabric API. Open the instance's `MineNorns` folder for the guide and optional AI launcher.
+* **Existing Fabric instance on Windows** — close the game, extract `MineNorns-3.4.0.zip` outside `mods` and double-click `Install.cmd`. Choose the instance or its `mods` folder. The installer downloads Fabric API if missing and keeps replaced mod jars in `MineNorns-backups`. **Back up your saves separately before upgrading.**
 * **Manual install** — use the standalone JAR with the dependencies listed below. For optional local dialogue, run `Start-AI.cmd` from the extracted ZIP on the Windows host. The first run offers Qwen3.5-4B Q8_0 and asks before downloading.
 
 Dolores is the sole active MineNorns character in the Overworld. Watch her choose an activity, see which observations tipped the decision, and compare the graph after she sleeps.
@@ -18,7 +18,7 @@ Dolores chooses subjects in sight and keeps a private notebook. An unfinished st
 
 ## Start playing
 
-1. Use Minecraft Java Edition 26.3, Fabric Loader 0.20.1, Fabric API 0.169.0+26.3 and Java 25. Replace the previous MineNorns jar with `minenorns-3.3.0.jar` on the server and each client. Update the bridge too, keeping `work_log.py` beside `jev_server.py`, then restart it.
+1. Use Minecraft Java Edition 26.3, Fabric Loader 0.20.1, Fabric API 0.169.0+26.3 and Java 25. Replace the previous MineNorns jar with `minenorns-3.4.0.jar` on the server and each client. Update the bridge too, keeping `work_log.py` beside `jev_server.py`, then restart it.
 2. Press **N** or run `/minenorns` as world owner or operator. Open **Map** to set a safe home and mark familiar places. Use **Home** to set her travel radius (2–128 blocks). Idle wandering stays within 14 blocks.
 3. Right-click or talk to her nearby. Use `/minenorns offer` with bread, an apple, a carrot or a dandelion. Check the current graph with **N** or inspect needs, learning statistics and the last location of each type of completed work within six blocks with `/minenorns mind`.
 4. Keep her chunk ticking and leave an accessible bed nearby. At ticks 18000–22999 she seeks a vacant safe bed, or lies down where she is. Danger and damage can interrupt rest. Consolidation happens once per night of actual sleep. Sleeping through the whole interval as a player can skip it.
@@ -43,6 +43,10 @@ Dolores can discover a place herself or ask a nearby adult villager who has seen
 * Completed work and observations are stored separately. Try asking which drawing she finished, whether she replanted, or what became of your flower. The records describe what happened at the time. Players can subsequently move or remove things. A small model can still invent details during free conversation.
 
 ## Navigate and edit the canvas
+
+Open **+ Node pool** from the graph or the editor. Add an action to create its Jev vote and initial connections. Click its name to change inputs, or choose **Remove** to retire that behavior and its connections. Press **Ctrl+S** to save. Use **Undo** before saving if you want the previous learned weights back. Adding a removed action again starts from its preset.
+
+The pool has 13 optional behaviors and one fixed fallback. **Attack** starts disabled. It allows a melee strike against a visible hostile monster in reach and never initiates a chase. **Work** interacts with a nearby workstation. **Explore** enables field studies such as sketching and farming. An action still needs its physical prerequisites before it can compete.
 
 **Follow** shows the strongest two options from the last evaluation, their inputs and the selected action. **All nodes** exposes the [entire graph](docs/dolores-network.png), including inactive inputs. Blue represents observations, purple Jev votes, orange learned products and green actions. Negative weights are red.
 

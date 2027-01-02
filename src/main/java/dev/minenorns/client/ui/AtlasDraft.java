@@ -88,6 +88,15 @@ final class AtlasDraft {
     boolean canPublish() { return catalog.size() < Atlas.LIMIT; }
     boolean canRemember() { return draft.route.size() < 32; }
 
+    /** A click produces a savable pin even before its suggested name is edited. */
+    String nextName(String prefix) {
+        var taken = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        for (Pin p : pins) taken.add(p.name().strip());
+        int suffix = 1;
+        while (taken.contains(prefix + " " + suffix)) suffix++;
+        return prefix + " " + suffix;
+    }
+
     int radius() {
         try {
             return Math.clamp(Integer.parseInt(draft.tolerance.strip()), 2, 128);

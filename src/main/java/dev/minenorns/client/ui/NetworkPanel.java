@@ -113,9 +113,14 @@ final class NetworkPanel {
             return;
         }
         if (held && graph != null) fit();
-        else display(entry.network(), true);
+        else {
+            display(entry.network(), true);
+            if (all && selected != null) center(selected, 1);
+            else if (all && zoom < .62) center(layout.winner, .85);
+        }
         int available = span - (dirty ? 80 : 0);
-        int cell = Math.clamp((available - 60) / (dirty ? 4 : 5), 36, 80);
+        int pool = Math.clamp(span / 7, 59, 84);
+        int cell = Math.clamp((available - 60 - (dirty ? 0 : pool + 4)) / (dirty ? 4 : 5), 34, 80);
         int cursor = x;
         follow = ui.button(cursor, dock, cell, tr("network.follow"), PLAIN, () -> mode(false)).tip("network.follow.help");
         cursor += cell + 3;
@@ -126,8 +131,11 @@ final class NetworkPanel {
         ui.button(cursor, dock, 18, Component.literal("+"), PLAIN, () -> zoomCenter(1)).tip("network.in");
         cursor += 21;
         ui.button(cursor, dock, cell, tr("network.fit"), PLAIN, this::fit).tip("network.fit.help");
-        if (!dirty) ui.button(cursor + cell + 4, dock, cell, tr("network.edit"), PRIMARY, this::openEditor)
-                .tip("network.edit.help");
+        if (!dirty) {
+            cursor += cell + 4;
+            ui.button(cursor, dock, cell, tr("network.edit"), PLAIN, () -> openEditor(false)).tip("network.edit.help");
+            ui.button(cursor + cell + 4, dock, pool, tr("net.pool"), PRIMARY, () -> openEditor(true)).tip("net.pool.help");
+        }
         ui.button(x + available - cell, dock, cell, tr("network.help"), PLAIN, this::toggleHelp);
         ui.layer((g, mx, my, delta) -> draw(g, mx, my));
     }
@@ -139,12 +147,22 @@ final class NetworkPanel {
 
     boolean editing() { return editor != null; }
 
-    private void openEditor() {
+    private void openEditor(boolean pool) {
         editor = new NetworkEditor(ui, this, graph, selected, selectedEdge);
         held = false;
         all = true;
-        ui.redraw();
-        editor.focus(true);
+        if (pool) editor.togglePool();
+        else {
+            ui.redraw();
+            editor.focus(true);
+        }
+    }
+
+    /** A newly installed action may be ineligible now and would disappear in the live trace. */
+    void afterSave(NetworkPanel previous) {
+        if (!previous.editing()) return;
+        all = true;
+        selected = previous.editor.target();
     }
 
     void buildEditor(int left, int top, int span, int h) {
@@ -161,10 +179,14 @@ final class NetworkPanel {
         }
         int right = left + span;
         var title = tr("net.title", editor.draft.changes().size());
+        int poolWidth = Math.min(88, span - 212);
+        int titleWidth = span - 215 - poolWidth;
         ui.layer((g, mx, my, delta) -> {
-            ui.drawFit(g, title, left + 79, top + 11, span - 215, GOLD);
+            if (titleWidth > 38) ui.drawFit(g, title, left + 81 + poolWidth, top + 11, titleWidth, GOLD);
             draw(g, mx, my);
         });
+        ui.button(left + 76, top + 6, poolWidth, tr("net.pool"), editor.pooling() ? SELECTED : PRIMARY,
+                editor::togglePool).tip("net.pool.help");
         ui.button(right - 130, top + 6, 62, tr("cancel"), PLAIN, this::cancel);
         ui.button(right - 64, top + 6, 64, tr("save"), PRIMARY, this::save).tip("net.save.help");
         editor.build(right - side, y, side, height);
@@ -195,6 +217,12 @@ final class NetworkPanel {
     }
 
     void save() { editor.save(entry); }
+
+    void focusAction(String id, boolean recenter) {
+        selected = id;
+        selectedEdge = null;
+        if (recenter) center(id, 1);
+    }
 
     void focus(String source, String target, boolean recenter) {
         selected = source;
@@ -246,6 +274,7 @@ final class NetworkPanel {
 
     private MapArea overviewMap() {
         if (!all || layout == null || layout.positions.isEmpty()) return null;
+        if (editing() && width < 210) return null; // keep the inspector's focused card and ports clickable
         double minX = Double.POSITIVE_INFINITY, minY = minX, maxX = -minX, maxY = -minX;
         for (Pos p : layout.positions.values()) {
             minX = Math.min(minX, p.x());
@@ -300,7 +329,8 @@ final class NetworkPanel {
         if (p == null) return;
         zoom = scale;
         panX = width * .55 - (p.x() + W * .5) * zoom;
-        panY = height * .5 - (p.y() + H * .5) * zoom;
+        // On compact canvases the minimap occupies the lower right of the focused card.
+        panY = height * (all && width < 245 ? .30 : .5) - (p.y() + H * .5) * zoom;
     }
 
     private boolean inside(double mx, double my) {
@@ -308,6 +338,7 @@ final class NetworkPanel {
     }
 
     boolean scroll(double mx, double my, double direction) {
+        if (editing() && editor.scroll(mx, my, direction)) return true;
         if (!inside(mx, my)) return false;
         double next = Math.clamp(zoom * Math.pow(1.19, Math.clamp(direction, -4, 4)), .06, 2.6);
         panX = mx - x - (mx - x - panX) * next / zoom;
@@ -321,12 +352,12 @@ final class NetworkPanel {
 
     boolean press(double mx, double my, int button, boolean twice) {
         if (!inside(mx, my)) return false;
-        if (button == 1) {
+        if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
             selectedEdge = null;
             selected = null;
             return true;
         }
-        if (button != 0 && button != 2) return false;
+        if (button != InputConstants.MOUSE_BUTTON_LEFT && button != InputConstants.MOUSE_BUTTON_MIDDLE) return false;
         var area = overviewMap();
         if (area != null && area.hit(mx, my)) {
             navigating = dragging = true;
@@ -337,8 +368,9 @@ final class NetworkPanel {
         }
         if (!all) held = true;
         double px = (mx - x - panX) / zoom, py = (my - y - panY) / zoom;
-        selected = button == 0 ? layout.hit(px, py) : null;
-        selectedEdge = selected == null && button == 0 ? hitWire(px, py) : null;
+        boolean left = button == InputConstants.MOUSE_BUTTON_LEFT;
+        selected = left ? layout.hit(px, py) : null;
+        selectedEdge = left && selected == null ? hitWire(px, py) : null;
         if (selected != null && twice) center(selected, Math.max(zoom, 1.1));
         connecting = editing() && selected != null && editor.source(selected)
                 && Math.abs(px - layout.positions.get(selected).x() - W) <= 6

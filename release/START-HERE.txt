@@ -1,4 +1,4 @@
-﻿MineNorns 3.3.0   |   Dolores
+﻿MineNorns 3.4.0   |   Dolores
 Minecraft Java 26.3   •   Fabric Loader 0.20.1   •   Fabric API 0.169.0+26.3   •   Java 25
 
 升级前先备份整个世界。打开旧世界时，只保留 Dolores 为活动角色，
@@ -14,7 +14,7 @@ Minecraft Java 26.3   •   Fabric Loader 0.20.1   •   Fabric API 0.169.0+26.3
             安装器会补齐缺少的 Fabric API。被替换的旧版模组保存在实例下的
             MineNorns-backups。请自行备份世界，安装器不读写存档。
 
-  手动安装  把 minenorns-3.3.0.jar 和对应的 Fabric API 放入 mods，只留一个版本。
+  手动安装  把 minenorns-3.4.0.jar 和对应的 Fabric API 放入 mods，只留一个版本。
             联机时服务端与客户端都需要安装。请用世界房主或管理员身份编辑。
 
 进入世界后按 N 或输入 /minenorns。在「角色」里设置 Dolores，点「地图」

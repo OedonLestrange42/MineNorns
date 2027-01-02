@@ -1,4 +1,4 @@
-# MineNorns 3.3 local agent server
+# MineNorns 3.4 local agent server
 
 Keep `work_log.py` alongside `jev_server.py` when updating. Restart the service to load both files. The game supplies a compact record of verified actions with relative directions. The helper resolves work questions, checks quantities and titles, and separates results from gifts, intentions and observations. For ambiguous questions or unsupported claims it can ask the local model for a single classification letter. Dialogue has no access to block or item operations.
 

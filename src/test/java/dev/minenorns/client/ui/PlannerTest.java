@@ -16,6 +16,17 @@ class PlannerTest {
     }
 
     @Test
+    void suggestedNamesCanBeSavedImmediatelyWithoutClashingWithExistingPins() throws Exception {
+        var map = new AtlasDraft(profile(), Atlas.EMPTY);
+        map.add(LAKE, "Landmark 1", true);
+        map.add(HOME, "LANDMARK 3", false);
+        var next = map.add(new Point(-6, 60, 10), map.nextName("Landmark"), true);
+        assertEquals("Landmark 2", next.name());
+        assertEquals("Landmark 4", map.nextName("Landmark"));
+        assertTrue(Rules.validAtlas(map.changes(), null));
+    }
+
+    @Test
     void anchoredZoomAndPanningKeepNegativeBlockCoordinates() {
         var c = new PlannerCamera();
         c.resize(18, 30, 551, 275);

@@ -28,7 +28,7 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** Profile and network drafts are separate. Graph saves send only changed weights. */
+/** Profile and network drafts are separate. Graph saves send nodes and changed weights. */
 public final class DashboardScreen extends Screen {
     private static final List<String> SKINS = List.of("steve", "alex", "ari", "efe", "kai", "makena", "noor", "sunny", "zuri");
     static final int TEXT = 0xFFF2F8F6, MUTED = 0xFFACC4CF, MINT = 0xFF74E5BC, GOLD = 0xFFFFCD85, RED = 0xFFFFA19A;
@@ -354,6 +354,11 @@ public final class DashboardScreen extends Screen {
     public UUID watching() {
         return canvasOpen() && !network.editing()
                 ? selected.norn().id() : null;
+    }
+
+    public void showSavedNetwork(DashboardScreen previous) {
+        if (selected != null && previous.selected != null && selected.norn().id().equals(previous.selected.norn().id()))
+            network.afterSave(previous.network);
     }
 
     private boolean canvasOpen() {

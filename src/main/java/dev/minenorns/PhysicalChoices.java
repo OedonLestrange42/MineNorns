@@ -9,7 +9,14 @@ import dev.minenorns.brain.Brain;
 import dev.minenorns.model.Point;
 import dev.minenorns.model.Destination;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.NeutralMob;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.monster.piglin.Piglin;
+import net.minecraft.world.entity.monster.spider.Spider;
+import net.minecraft.world.item.component.SwingAnimation;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -37,6 +44,33 @@ record PhysicalChoices(ServerLevel level, NornEntity actor, Agent.Scene scene, B
 
     @Override public boolean canAttend(String key) { return actor.presence().canAttend(level, key); }
     @Override public boolean attend(String key) { return actor.presence().attend(level, key); }
+
+    /** Only monsters in vanilla melee reach. Never install a target or start a chase. */
+    private Optional<Monster> nearbyHostile() {
+        if (!actor.isAlive() || actor.isFrozen() || actor.restingAtNight() || actor.isPassenger()
+                || actor.isTalking() || actor.duplex().active()) return Optional.empty();
+        return level.getEntitiesOfClass(Monster.class, actor.getBoundingBox().inflate(2), monster -> {
+            if ((monster instanceof NeutralMob || monster instanceof Piglin || monster instanceof Spider)
+                    && monster.getTarget() == null) return false;
+            return monster.isAlive() && !monster.isInvisible() && monster.isAttackable()
+                    && !actor.isAlliedTo(monster) && !monster.isAlliedTo(actor) && actor.canAttack(monster)
+                    && actor.isWithinMeleeAttackRange(monster)
+                    && Perception.loaded(level, actor.blockPosition(), monster.blockPosition())
+                    && actor.hasLineOfSight(monster);
+        }).stream().min(Comparator.comparingDouble(actor::distanceToSqr));
+    }
+
+    @Override public boolean canAttackHostile() { return nearbyHostile().isPresent(); }
+
+    @Override public boolean attackHostile() {
+        // A model response may come back after the target moved or disappeared.
+        var target = nearbyHostile().orElse(null);
+        if (target == null) return false;
+        actor.presence().facePeer(target, level.getGameTime(), 12, false);
+        actor.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, true);
+        return actor.doHurtTarget(level, target);
+    }
+
     @Override public boolean valid(Surroundings.Place place) { return Perception.valid(level, actor, place); }
     @Override public boolean observe(Surroundings.Place place) { return actor.presence().observe(level, place); }
     @Override public Optional<Deeds.Result> perform(Deeds.Kind kind, Surroundings.Place place, boolean keepSeed) {
@@ -51,8 +85,7 @@ record PhysicalChoices(ServerLevel level, NornEntity actor, Agent.Scene scene, B
             case PAINT -> Sketchbook.draw(level, actor, place);
         };
         if (result.isPresent()) {
-            if (kind == Deeds.Kind.PAINT) actor.swing(net.minecraft.world.InteractionHand.MAIN_HAND,
-                    net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
+            if (kind == Deeds.Kind.PAINT) actor.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, true);
             actor.agent().surroundings(Surroundings.EMPTY);
         }
         return result;

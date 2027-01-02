@@ -27,7 +27,7 @@ final class PlannerPanel {
     private PlannerTerrain terrain;
     private Mode mode = Mode.SELECT;
     private Pin selected;
-    private boolean panning, sliding, placing, tags, moved;
+    private boolean panning, sliding, placing, tags, moved, focusName;
     private double startX, startY;
     private int side, span, top, height, page, rows, min, max;
     private Component cursor;
@@ -188,10 +188,18 @@ final class PlannerPanel {
         ui.layer((g, mx, my, d) -> ui.drawFit(g, scope(p), left + 23, y + 5, w - 24, color(p)));
         if (pitch >= 30) ui.label(left, y + pitch - 10, tr("place"), MUTED);
         if (p.home() && !p.world()) ui.label(left, y + pitch + 5, name(p), TEXT);
-        else ui.fieldBox(left, y + pitch, w, tr("place"), p.name(), 24, value -> {
-            p.name(value);
-            ui.mapChange(p.personal());
-        }).setHint(tr("map.unnamed"));
+        else {
+            var field = ui.fieldBox(left, y + pitch, w, tr("place"), p.name(), 24, value -> {
+                p.name(value);
+                ui.mapChange(p.personal());
+            });
+            field.setHint(tr("map.unnamed"));
+            if (focusName) {
+                focusName = false;
+                ui.setFocused(field);
+                field.setHighlightPos(0);
+            }
+        }
         int scopeY = y + 2 * pitch;
         if (pitch >= 30) ui.label(left, scopeY - 10, tr("map.scope"), MUTED);
         ui.button(left, scopeY, half, tr(p.home() ? "home.label" : "map.personal"),
@@ -324,7 +332,7 @@ final class PlannerPanel {
     }
 
     boolean press(double mx, double my, int button, boolean twice) {
-        if (button == 0 && slider(mx, my)) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && slider(mx, my)) {
             if (my < camera.y + 14) shift(1);
             else if (my > camera.y + camera.height - 14) shift(-1);
             else {
@@ -334,11 +342,11 @@ final class PlannerPanel {
             return true;
         }
         if (!camera.inside(mx, my)) return false;
-        if (button == 2) panning = true;
-        else if (button == 1) {
+        if (button == InputConstants.MOUSE_BUTTON_MIDDLE) panning = true;
+        else if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
             choose(null, false);
             ui.redraw();
-        } else if (button == 0) {
+        } else if (button == InputConstants.MOUSE_BUTTON_LEFT) {
             var pin = hit(mx, my);
             if (mode == Mode.SELECT) {
                 choose(pin, twice);
@@ -394,7 +402,12 @@ final class PlannerPanel {
                 ui.message(tr("map.limit"));
                 return;
             }
-            choose(atlas.add(at, "", world), false);
+            var prefix = tr(world ? "map.newWorld" : "map.newMemory").getString();
+            choose(atlas.add(at, atlas.nextName(prefix), world), false);
+            focusName = true;
+            mark(selected.personal());
+            ui.message(tr("map.placed", name(selected)));
+            return;
         }
         mark(selected.personal());
     }
